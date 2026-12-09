@@ -2,7 +2,7 @@
 const API_URL="/api/games", WATCHLIST_KEY="scout_nation_watchlist", THEME_KEY="scout_nation_theme", LOW_RAM_KEY="scout_nation_low_ram", MAX_WATCHLIST=5;
 let allGames=[], nextPage=null, showingWatchlist=false, discordFilter="all", appliedFilters={minCcu:"",maxCcu:"",minVisits:"",maxVisits:""}, currentTheme=localStorage.getItem(THEME_KEY)||"original", previousTheme=currentTheme, previewTheme=currentTheme, searchTimer=null, lowRam=localStorage.getItem(LOW_RAM_KEY)==="true";
 const $=id=>document.getElementById(id);
-const els={search:$("search"),sort:$("sort"),gameList:$("gameList"),gameCount:$("gameCount"),totalGames:$("totalGames"),totalPlayers:$("totalPlayers"),lastUpdated:$("lastUpdated"),watchlistButton:$("watchlistButton"),watchlistCount:$("watchlistCount"),listTitle:$("listTitle"),notice:$("notice"),loadMore:$("loadMore"),pageInfo:$("pageInfo"),filterMessage:$("filterMessage")};
+const els={search:$("search"),sort:$("sort"),gameList:$("gameList"),gameCount:$("gameCount"),totalGames:$("totalGames"),gamesSub:$("gamesSub"),totalPlayers:$("totalPlayers"),lastUpdated:$("lastUpdated"),watchlistButton:$("watchlistButton"),watchlistCount:$("watchlistCount"),listTitle:$("listTitle"),notice:$("notice"),loadMore:$("loadMore"),pageInfo:$("pageInfo"),filterMessage:$("filterMessage")};
 function number(v){const n=Number(v);return Number.isFinite(n)?n:0}
 function fmt(v){return number(v).toLocaleString("en-US")}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
