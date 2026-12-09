@@ -1,87 +1,92 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090909">
-  <meta name="description" content="Scout Nation Roblox Game Monitor">
-  <title>Scout Nation | Game Monitor</title>
-  <link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="Scout Nation — discover, monitor and track promising Roblox experiences.">
+  <title>Scout Nation — Roblox Game Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body data-theme="original">
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">SN</span>
-      <span>SCOUT NATION</span>
-    </div>
-    <span class="status"><span class="dot"></span> MONITOR</span>
+    <a class="brand" href="/" aria-label="Scout Nation home"><span class="brand-mark">SN</span><span class="brand-name">SCOUT <b>NATION</b><small>ROBLOX GAME INTELLIGENCE</small></span></a>
+    <div class="header-actions"><span class="live-indicator"><i></i> MONITOR</span><button class="icon-button" id="settingsButton" aria-label="Open settings" title="Settings">⚙</button></div>
   </header>
 
   <main class="container">
     <section class="hero">
-      <p class="eyebrow">ROBLOX GAME INTELLIGENCE</p>
-      <h1>Discover the next<br><span>big game.</span></h1>
-      <p class="subtitle">
-        Discover promising Roblox games, monitor their performance
-        and track rising opportunities.
-      </p>
+      <div class="hero-copy"><p class="eyebrow"><span class="eyebrow-line"></span> THE SCOUTING INTELLIGENCE PLATFORM</p>
+        <h1>Find the next<br><span>breakout experience.</span></h1>
+        <p class="subtitle">Discover promising Roblox games, inspect live performance and keep potential opportunities close.</p>
+      </div>
+      <div class="hero-mark" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="hero-core">SN</div><span class="orbit-label">SCOUT<br>INTELLIGENCE</span></div>
     </section>
 
-    <section class="stats">
-      <div class="stat">
-        <span>GAMES TRACKED</span>
-        <strong id="totalGames">—</strong>
+    <section class="stats" aria-label="Database overview">
+      <article class="stat"><span class="stat-label">GAMES LOADED</span><strong id="totalGames">—</strong><small id="gamesSub">Waiting for data</small></article>
+      <article class="stat"><span class="stat-label">LIVE PLAYERS</span><strong id="totalPlayers">—</strong><small>Across loaded results</small></article>
+      <article class="stat"><span class="stat-label">LAST SYNC</span><strong id="lastUpdated">—</strong><small id="syncState">Not yet synced</small></article>
+    </section>
+
+    <section class="discovery-panel">
+      <div class="section-top"><div><p class="eyebrow">DISCOVERY</p><h2>Explore experiences</h2></div><button class="watchlist-button" id="watchlistButton">☆ <span>My Watchlist</span> <b id="watchlistCount">0/5</b></button></div>
+      <div class="toolbar">
+        <label class="search-box"><span>⌕</span><input id="search" type="search" placeholder="Search game name, creator or ID…" autocomplete="off"><kbd>/</kbd></label>
+        <select id="genreFilter" aria-label="Filter by genre"><option value="all">All genres</option><option value="adventure">Adventure</option><option value="roleplay">Roleplay</option><option value="simulation">Simulation</option><option value="horror">Horror</option><option value="obby">Obby</option><option value="tycoon">Tycoon</option><option value="other">Other</option></select>
+        <select id="sort" aria-label="Sort games"><option value="players">Most players</option><option value="visits">Most visits</option><option value="name">Game name</option><option value="rising">Rising games</option></select>
+        <button id="searchButton" class="primary-button">Search</button>
       </div>
-      <div class="stat">
-        <span>LIVE PLAYERS</span>
-        <strong id="totalPlayers">—</strong>
+      <div class="filter-area">
+        <div class="filter-label">DISCORD STATUS</div>
+        <div class="chip-row" id="discordFilters">
+          <button class="filter-chip active" data-discord="all">All</button><button class="filter-chip" data-discord="with">With Discord</button><button class="filter-chip" data-discord="without">Without Discord</button><button class="filter-chip" data-discord="unverified">Unverified</button>
+        </div>
       </div>
-      <div class="stat">
-        <span>LAST UPDATED</span>
-        <strong id="lastUpdated">—</strong>
+      <div class="range-filters">
+        <div class="range-heading"><div><span class="filter-label">PERFORMANCE FILTERS</span><small>Set any minimum or maximum. Leave maximum blank for unlimited.</small></div><button id="resetFilters" class="text-button">Reset</button></div>
+        <div class="range-grid">
+          <label><span>Minimum CCU</span><input id="minCcu" type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label>
+          <label><span>Maximum CCU</span><input id="maxCcu" type="number" min="1" step="1" inputmode="numeric" placeholder="Unlimited"></label>
+          <label><span>Minimum visits</span><input id="minVisits" type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label>
+          <label><span>Maximum visits</span><input id="maxVisits" type="number" min="1" step="1" inputmode="numeric" placeholder="Unlimited"></label>
+        </div>
+        <div class="range-footer"><p id="filterMessage" role="status">Filters are ready.</p><button id="applyFilters" class="secondary-button">Apply filters</button></div>
       </div>
     </section>
 
-    <section class="toolbar">
-      <input id="search" type="search"
-        placeholder="Search games or creator...">
-      <select id="sort">
-        <option value="players">Most players</option>
-        <option value="visits">Most visits</option>
-        <option value="name">Game name</option>
-      </select>
-      <button id="watchlistButton">My Watchlist (0/5)</button>
+    <section class="results-section">
+      <div class="section-top results-heading"><div><p class="eyebrow">LIVE CATALOGUE</p><h2 id="listTitle">Discovered games</h2></div><span id="gameCount" class="result-count">0 results</span></div>
+      <div class="table-wrap"><div class="game-row table-head"><span>EXPERIENCE</span><span>LIVE CCU</span><span>VISITS</span><span>DISCORD</span><span></span></div><div id="gameList"><div class="empty-state"><span class="empty-symbol">◎</span><strong>Connecting to Roblox discovery</strong><p>Game results will appear here when the data source responds.</p></div></div></div>
+      <div class="pagination"><button id="loadMore" class="secondary-button" hidden>Load more games</button><span id="pageInfo"></span></div>
+      <p class="notice" id="notice" role="status">Connecting to Scout Nation services…</p>
     </section>
-
-    <section class="section-heading">
-      <div>
-        <p class="eyebrow">GAME DATABASE</p>
-        <h2 id="listTitle">Discovered Games</h2>
-      </div>
-      <span id="gameCount">0 games</span>
-    </section>
-
-    <div class="table-wrap">
-      <div class="game-row table-head">
-        <span>GAME</span>
-        <span>PLAYERS</span>
-        <span>VISITS</span>
-        <span>ACTION</span>
-      </div>
-      <div id="gameList">
-        <p class="empty">Game data will appear here once the API is connected.</p>
-      </div>
-    </div>
-
-    <p class="notice" id="notice">
-      Waiting for game data connection.
-    </p>
   </main>
 
-  <footer>
-    SCOUT NATION · ROBLOX GAME MONITOR
-  </footer>
+  <footer><span class="footer-brand">SCOUT NATION</span><span>Independent Roblox game discovery · Public data only</span></footer>
 
-  <script src="app.js"></script>
+  <dialog id="settingsDialog" class="settings-dialog">
+    <form method="dialog" class="settings-shell">
+      <div class="settings-head"><div><p class="eyebrow">PERSONALIZE YOUR MONITOR</p><h2>Appearance settings</h2></div><button class="icon-button close-button" aria-label="Close settings">×</button></div>
+      <p class="settings-intro">Choose one of the eight Scout Nation themes. Preview changes across the whole website before applying.</p>
+      <div class="theme-grid" id="themeGrid">
+        <button type="button" class="theme-option selected" data-theme-choice="original"><i class="swatch swatch-original"></i><span>Original</span></button>
+        <button type="button" class="theme-option" data-theme-choice="flame"><i class="swatch swatch-flame"></i><span>Flame</span></button>
+        <button type="button" class="theme-option" data-theme-choice="pookie"><i class="swatch swatch-pookie"></i><span>Pookie</span></button>
+        <button type="button" class="theme-option" data-theme-choice="purple"><i class="swatch swatch-purple"></i><span>Purple</span></button>
+        <button type="button" class="theme-option" data-theme-choice="neon"><i class="swatch swatch-neon"></i><span>Neon</span></button>
+        <button type="button" class="theme-option" data-theme-choice="cyan"><i class="swatch swatch-cyan"></i><span>Cyan</span></button>
+        <button type="button" class="theme-option" data-theme-choice="black"><i class="swatch swatch-black"></i><span>Black</span></button>
+        <button type="button" class="theme-option" data-theme-choice="white"><i class="swatch swatch-white"></i><span>White</span></button>
+      </div>
+      <div class="preview-note"><span class="preview-pulse"></span><span>Live preview is active. Apply to save your theme.</span></div>
+      <div class="settings-actions"><button type="button" id="cancelTheme" class="secondary-button">Cancel</button><button type="button" id="applyTheme" class="primary-button">Apply theme</button></div>
+    </form>
+  </dialog>
+  <script src="/app.js" defer></script>
 </body>
 </html>
