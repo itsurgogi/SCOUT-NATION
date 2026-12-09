@@ -40,3 +40,23 @@ $("genreFilter").addEventListener("change",render);
 els.loadMore.addEventListener("click",()=>loadGames({append:true}));
 document.addEventListener("keydown",e=>{if(e.key==="/"&&!/input|textarea/i.test(document.activeElement.tagName)){e.preventDefault();els.search.focus()}});
 updateWatchlistButton();loadGames();setInterval(()=>{if(els.search.value.trim())loadGames()},30*60*1000);
+
+/* Theme-matched idle particles: only appear after genuine inactivity. */
+(()=>{
+ const canvas=document.getElementById("idleParticles");
+ if(!canvas)return;
+ const ctx=canvas.getContext("2d");
+ const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+ if(reduced)return;
+ let width=0,height=0,particles=[],idleTimer=null,active=false,raf=0;
+ const colors={original:"#91a9ff",flame:"#ff8b35",pookie:"#ef9bc4",purple:"#b58aff",neon:"#72ff8b",cyan:"#75eaff",black:"#ffffff",white:"#385b9d"};
+ function resize(){width=canvas.width=Math.round(innerWidth*devicePixelRatio);height=canvas.height=Math.round(innerHeight*devicePixelRatio);ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+ function spawn(){const theme=document.body.dataset.theme||"original",color=colors[theme]||colors.original;particles=Array.from({length:24},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:1+Math.random()*2.2,vx:(Math.random()-.5)*.22,vy:-.12-Math.random()*.32,a:.18+Math.random()*.35,color}))}
+ function draw(){ctx.clearRect(0,0,innerWidth,innerHeight);for(const p of particles){p.x+=p.vx;p.y+=p.vy;if(p.y<-5){p.y=innerHeight+5;p.x=Math.random()*innerWidth}ctx.globalAlpha=p.a;ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;if(active)raf=requestAnimationFrame(draw)}
+ function show(){if(active)return;active=true;spawn();document.body.classList.add("idle-particles");draw()}
+ function hide(){active=false;cancelAnimationFrame(raf);document.body.classList.remove("idle-particles");ctx.clearRect(0,0,innerWidth,innerHeight)}
+ function reset(){hide();clearTimeout(idleTimer);idleTimer=setTimeout(show,45000)}
+ ["pointerdown","pointermove","keydown","scroll","touchstart","click"].forEach(e=>addEventListener(e,reset,{passive:true}));
+ addEventListener("resize",resize);resize();reset();
+ const observer=new MutationObserver(()=>{if(active)spawn()});observer.observe(document.body,{attributes:true,attributeFilter:["data-theme"]});
+})();
