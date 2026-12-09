@@ -2,8 +2,8 @@ const SEARCH_API = "https://apis.roblox.com/search-api/omni-search";
 const EXPLORE_API = "https://apis.roblox.com/explore-api/v1/get-sorts";
 const SORT_CONTENT_API = "https://apis.roblox.com/explore-api/v1/get-sort-content";
 const GAMES_API = "https://games.roblox.com/v1/games";
-const SEARCH_LIMIT = 50;
-const DISCOVERY_TERMS = ["simulator","obby","roleplay","horror","tycoon","anime","survival","tower defense","hangout","battlegrounds","racing","story","fighting","pet","new"];
+const SEARCH_LIMIT = 200;
+const DISCOVERY_TERMS = ["rivals","steal an egg","steal a brainrot","brookhaven","adopt me","blox fruits","blade ball","simulator","obby","roleplay","horror","tycoon","anime","survival","battlegrounds","racing","fighting","pet","new"];
 
 export default {
   async fetch(request, env) {
@@ -108,21 +108,27 @@ async function discover() {
   } catch (e) {
     // Continue with keyword discovery below.
   }
-  const terms=DISCOVERY_TERMS.slice(0,8);
+  const terms=DISCOVERY_TERMS;
   const searchResults=await Promise.all(terms.map(async term=>{
     try{return (await searchRoblox(term)).items;}catch{return [];}
   }));
   for(const group of searchResults)ids.push(...group);
   const candidates=dedupe(ids);
   if(!candidates.length) throw new Error("Roblox discovery returned no usable games. Roblox may be rate-limiting or have changed its public response.");
-  return hydrate(candidates.slice(0,SEARCH_LIMIT*4));
+  return hydrate(candidates.slice(0,SEARCH_LIMIT));
 }
 async function hydrate(items) {
-  const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
+  const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
   if(!ids.length)return [];
-  const u=new URL(GAMES_API);u.searchParams.set("universeIds",ids.join(","));
-  const d=await roblox(u);
-  return (d.data||[]).map(g=>({game_id:String(g.rootPlaceId||""),universe_id:String(g.id),name:g.name||"Unknown experience",creator_name:g.creator?.name||"Unknown creator",creator_id:g.creator?.id||null,creator_type:g.creator?.type||null,player_count:Number(g.playing)||0,visits:Number(g.visits)||0,favorites:Number(g.favoritedCount)||0,max_players:Number(g.maxPlayers)||0,genre:g.genre||g.genre_l1||"Unknown",created:g.created||null,updated:g.updated||null,discord_url:null,discord_status:"unverified",discord_verified:false,source:"Roblox public APIs"})).filter(g=>g.game_id&&g.universe_id);
+  const batches=[];
+  for(let i=0;i<ids.length;i+=50){const u=new URL(GAMES_API);u.searchParams.set("universeIds",ids.slice(i,i+50).join(","));batches.push(roblox(u).catch(()=>({data:[]})));}
+  const responses=await Promise.all(batches);
+  return responses.flatMap(d=>(d.data||[]).map(g=>{
+    const links=Array.isArray(g.socialLinks)?g.socialLinks:[];
+    const discord=links.find(x=>/discord\\.gg|discord\\.com/i.test(String(x.url||"")));
+    const socialKnown=Array.isArray(g.socialLinks);
+    return {game_id:String(g.rootPlaceId||""),universe_id:String(g.id),name:g.name||"Unknown experience",creator_name:g.creator?.name||"Unknown creator",creator_id:g.creator?.id||null,creator_type:g.creator?.type||null,player_count:Number(g.playing)||0,visits:Number(g.visits)||0,favorites:Number(g.favoritedCount)||0,max_players:Number(g.maxPlayers)||0,genre:g.genre||g.genre_l1||"Unknown",created:g.created||null,updated:g.updated||null,discord_url:discord?.url||null,discord_status:discord?"available":socialKnown?"unavailable":"unverified",discord_verified:!!discord||socialKnown,source:"Roblox public APIs"};
+  })).filter(g=>g.game_id&&g.universe_id));
 }
 function dedupe(items){const m=new Map();for(const x of items){const id=String(x.universeId??x.universe_id??x.id??x.universe_id??"");if(id&&!m.has(id))m.set(id,x)}return [...m.values()]}
 async function saveSnapshots(db,games){
