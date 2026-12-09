@@ -45,3 +45,9 @@ h1 span{color:var(--muted)}
 #idleParticles{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:8;opacity:0;transition:opacity .5s}
 body.idle-particles #idleParticles{opacity:1}
 @media(max-width:760px){.container{padding-top:28px}.hero{margin-top:12px}.discovery-panel{padding:14px}.stat{padding:12px 9px}}
+
+/* Original theme: Scout Nation logo palette — black, electric blue, white. */
+body[data-theme="original"]{--bg:#050505;--bg-soft:#0b0d12;--panel:#101114;--panel-2:#171a20;--border:#292d35;--text:#f7f8fb;--muted:#969ba6;--accent:#087cff;--accent-2:#0065ed;--glow:rgba(0,112,255,.10);--good:#42d6a0}
+body[data-theme="original"] .brand-mark{background:#087cff;color:#fff}
+body[data-theme="original"] h1 span{color:#087cff}
+body[data-theme="original"] .swatch-original{background:linear-gradient(135deg,#050505 48%,#087cff 49% 72%,#fff 73%)}
