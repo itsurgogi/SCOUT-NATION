@@ -17,20 +17,20 @@ export default {
       if (url.pathname === "/api/games") {
         const q=(url.searchParams.get("search")||"").trim().slice(0,80);
         if (!q) return json({success:true,games:[],message:"Enter a game name, creator or keyword."},200,headers);
-        if(env.DB) {
-          await ensureSocialTable(env.DB);
-          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,COALESCE(s.discord_url,NULL) AS discord_url,COALESCE(s.status,'unverified') AS discord_status FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id WHERE g.name LIKE ? OR g.creator_name LIKE ? OR g.universe_id LIKE ? ORDER BY g.last_seen DESC LIMIT 100").bind("%"+q+"%","%"+q+"%","%"+q+"%").all();
-          if(cached.results?.length) return json({success:true,games:cached.results.map(g=>({...g,player_count:0,visits:0,discord_verified:g.discord_status!=="unverified"})),count:cached.results.length,cached:true,message:"Showing saved matches. Live stats refresh during scheduled discovery."},200,headers);
-        }
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
         const games=await hydrate(data.items);
-        if(env.DB) await saveSnapshots(env.DB,games);
-        return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search results."},200,headers);
+        if(env.DB && games.length) await saveSnapshots(env.DB,games);
+        if(games.length) return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search results with current CCU and visit totals."},200,headers);
+        if(env.DB) {
+          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,s.discord_url,s.status AS discord_status,COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id WHERE g.name LIKE ? OR g.creator_name LIKE ? OR g.universe_id LIKE ? ORDER BY g.last_seen DESC LIMIT 100").bind("%"+q+"%","%"+q+"%","%"+q+"%").all();
+          return json({success:true,games:cached.results||[],count:cached.results?.length||0,cached:true,message:"Roblox search is temporarily unavailable; showing saved matches and their latest recorded stats."},200,headers);
+        }
+        return json({success:true,games:[],count:0,message:"No games found. Try another search."},200,headers);
       }
       if (url.pathname === "/api/trending") {
         if(env.DB) {
           await ensureSocialTable(env.DB);
-          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,COALESCE(s.discord_url,NULL) AS discord_url,COALESCE(s.status,'unverified') AS discord_status,COALESCE(s.player_count,0) AS player_count,COALESCE(s.visits,0) AS visits,COALESCE(s.favorites,0) AS favorites FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id ORDER BY COALESCE(s.player_count,0) DESC LIMIT 200").all();
+          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,s.discord_url,s.status AS discord_status,COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits,COALESCE((SELECT favorites FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS favorites FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id ORDER BY player_count DESC LIMIT 200").all();
           if(cached.results?.length) return json({success:true,games:cached.results,count:cached.results.length,cached:true,source:"Scout Nation stored Roblox snapshots",message:"Showing saved games instantly. Data refreshes every 30 minutes."},200,headers);
         }
         const games=await discover();
