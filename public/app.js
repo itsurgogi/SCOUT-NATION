@@ -40,3 +40,29 @@ $("genreFilter").addEventListener("change",render);
 els.loadMore.addEventListener("click",()=>loadGames({append:true}));
 document.addEventListener("keydown",e=>{if(e.key==="/"&&!/input|textarea/i.test(document.activeElement.tagName)){e.preventDefault();els.search.focus()}});
 updateWatchlistButton();loadGames();setInterval(()=>{if(els.search.value.trim())loadGames()},30*60*1000);
+
+// Lightweight theme-matched idle particle layer. It sleeps during activity and in Low RAM mode.
+(()=>{
+ const canvas=document.createElement("canvas");canvas.id="idleParticles";canvas.setAttribute("aria-hidden","true");
+ Object.assign(canvas.style,{position:"fixed",inset:"0",width:"100%",height:"100%",pointerEvents:"none",zIndex:"4",opacity:"0",transition:"opacity .8s"});
+ document.body.appendChild(canvas);const ctx=canvas.getContext("2d",{alpha:true});
+ let w=0,h=0,dpr=1,items=[],raf=0,last=0,idleAt=Date.now(),visible=true;
+ const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
+ function resize(){dpr=Math.min(devicePixelRatio||1,1.5);w=innerWidth;h=innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);items=[]}
+ function theme(){return document.body.dataset.theme||"original"}
+ function palette(t){return ({original:["#438dff","#9bc5ff"],flame:["#ff4b22","#ff9b32","#ffd15a"],pookie:["#f5a5cb","#ffd4e7","#fff0f6"],purple:["#a86bff","#d1a8ff"],neon:["#6cff83","#c4ff4c"],cyan:["#5deaff","#b7f7ff"],black:["#d7d7d7","#777"],white:["#8ba8d8","#c4d2eb"]})[t]||["#8eafff"]}
+ function spawn(){const t=theme(),p=palette(t),type={flame:"fire",pookie:"petal",purple:"glow",neon:"stick",cyan:"bolt",black:"tyre",white:"shape",original:"spark"}[t];return{x:Math.random()*w,y:h+20+Math.random()*h*.2,vx:(Math.random()-.5)*.45,vy:-(.25+Math.random()*.8),size:3+Math.random()*7,rot:Math.random()*6.28,spin:(Math.random()-.5)*.025,life:0,max:500+Math.random()*400,color:p[Math.floor(Math.random()*p.length)],type}}
+ function draw(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.globalAlpha=Math.min(1,(o.max-o.life)/90,.65);ctx.strokeStyle=o.color;ctx.fillStyle=o.color;ctx.lineWidth=1.5;
+ if(o.type==="petal"){ctx.beginPath();ctx.ellipse(0,0,o.size*.55,o.size,0,0,Math.PI*2);ctx.fill()}
+ else if(o.type==="fire"){ctx.beginPath();ctx.moveTo(0,o.size);ctx.bezierCurveTo(-o.size,-o.size,-o.size*.3,-o.size*1.4,0,-o.size*2);ctx.bezierCurveTo(o.size*.4,-o.size, o.size,0,0,o.size);ctx.fill()}
+ else if(o.type==="stick"||o.type==="tyre"){ctx.beginPath();ctx.roundRect(-o.size*.3,-o.size, o.size*.6,o.size*2,o.size*.3);ctx.stroke()}
+ else if(o.type==="bolt"){ctx.beginPath();ctx.moveTo(o.size*.2,-o.size);ctx.lineTo(-o.size*.4,0);ctx.lineTo(o.size*.1,0);ctx.lineTo(-o.size*.2,o.size);ctx.stroke()}
+ else if(o.type==="shape"){ctx.strokeRect(-o.size/2,-o.size/2,o.size,o.size)}
+ else {ctx.beginPath();ctx.arc(0,0,o.size*.35,0,Math.PI*2);ctx.fill()}
+ ctx.restore()}
+ function frame(ts){raf=0;if(!visible||document.body.classList.contains("low-ram")||reduced.matches){canvas.style.opacity="0";return}if(ts-last<45){raf=requestAnimationFrame(frame);return}last=ts;ctx.clearRect(0,0,w,h);if(items.length<18&&Math.random()<.25)items.push(spawn());items=items.filter(o=>o.life++<o.max&&o.y>-30);for(const o of items){o.x+=o.vx;o.y+=o.vy;o.rot+=o.spin;draw(o)}raf=requestAnimationFrame(frame)}
+ function stop(){if(raf)cancelAnimationFrame(raf);raf=0;canvas.style.opacity="0";ctx.clearRect(0,0,w,h)}
+ function update(){const idle=Date.now()-idleAt>18000&&!document.hidden&&visible&&!document.body.classList.contains("low-ram")&&!reduced.matches;if(idle){canvas.style.opacity=".8";if(!raf)raf=requestAnimationFrame(frame)}else stop()}
+ ["pointerdown","pointermove","keydown","scroll","touchstart"].forEach(e=>addEventListener(e,()=>{idleAt=Date.now();update()},{passive:true}));
+ document.addEventListener("visibilitychange",()=>{visible=!document.hidden;idleAt=Date.now();update()});reduced.addEventListener?.("change",update);addEventListener("resize",resize);resize();setInterval(update,1200);update();
+})();
