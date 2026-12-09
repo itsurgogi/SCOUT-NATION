@@ -1,1 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="Scout Nation Roblox Game Monitor">
+  <title>Scout Nation | Game Monitor</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">SN</span>
+      <span>SCOUT NATION</span>
+    </div>
+    <span class="status"><span class="dot"></span> MONITOR</span>
+  </header>
 
+  <main class="container">
+    <section class="hero">
+      <p class="eyebrow">ROBLOX GAME INTELLIGENCE</p>
+      <h1>Discover the next<br><span>big game.</span></h1>
+      <p class="subtitle">
+        Discover promising Roblox games, monitor their performance
+        and track rising opportunities.
+      </p>
+    </section>
+
+    <section class="stats">
+      <div class="stat">
+        <span>GAMES TRACKED</span>
+        <strong id="totalGames">—</strong>
+      </div>
+      <div class="stat">
+        <span>LIVE PLAYERS</span>
+        <strong id="totalPlayers">—</strong>
+      </div>
+      <div class="stat">
+        <span>LAST UPDATED</span>
+        <strong id="lastUpdated">—</strong>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <input id="search" type="search"
+        placeholder="Search games or creator...">
+      <select id="sort">
+        <option value="players">Most players</option>
+        <option value="visits">Most visits</option>
+        <option value="name">Game name</option>
+      </select>
+      <button id="watchlistButton">My Watchlist (0/5)</button>
+    </section>
+
+    <section class="section-heading">
+      <div>
+        <p class="eyebrow">GAME DATABASE</p>
+        <h2 id="listTitle">Discovered Games</h2>
+      </div>
+      <span id="gameCount">0 games</span>
+    </section>
+
+    <div class="table-wrap">
+      <div class="game-row table-head">
+        <span>GAME</span>
+        <span>PLAYERS</span>
+        <span>VISITS</span>
+        <span>ACTION</span>
+      </div>
+      <div id="gameList">
+        <p class="empty">Game data will appear here once the API is connected.</p>
+      </div>
+    </div>
+
+    <p class="notice" id="notice">
+      Waiting for game data connection.
+    </p>
+  </main>
+
+  <footer>
+    SCOUT NATION · ROBLOX GAME MONITOR
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
