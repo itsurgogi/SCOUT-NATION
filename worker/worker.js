@@ -55,6 +55,17 @@ export default {
         if(env.DB) await saveSnapshots(env.DB,unique);
         return json({success:true,games:unique,count:unique.length,source:"Roblox Explore charts",message:"Initial discovery completed."},200,headers);
       }
+      if (url.pathname === "/api/discord-test") {
+        const id=(url.searchParams.get("universeId")||"").replace(/\\D/g,"");
+        if(!id) return json({success:false,error:"A numeric universeId is required."},400,headers);
+        const result=await checkDiscordUniverse(id);
+        if(env.DB) {
+          await ensureSocialTable(env.DB);
+          await env.DB.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,checked_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,checked_at=excluded.checked_at")
+            .bind(id,result.discord_url,result.status).run();
+        }
+        return json({success:true,universe_id:id,...result,source:"Cloudflare Worker direct request (no Roblox account cookie)"},200,headers);
+      }
       if (url.pathname === "/api/history") {
         const id=(url.searchParams.get("universeId")||"").replace(/\D/g,"");
         if(!id) return json({error:"A numeric universeId is required."},400,headers);
@@ -169,6 +180,20 @@ function isDiscordLink(link) {
     return host==="discord.gg"||host.endsWith(".discord.gg")||host==="discord.com"||host.endsWith(".discord.com")||host==="discordapp.com"||host.endsWith(".discordapp.com");
   } catch { return false; }
 }
+async function checkDiscordUniverse(universeId) {
+  try {
+    const response=await fetch("https://games.roblox.com/v1/games/"+encodeURIComponent(universeId)+"/social-links/list",{
+      headers:{"Accept":"application/json","User-Agent":"ScoutNationMonitor/1.0"}
+    });
+    if(!response.ok) return {status:"unverified",discord_url:null,http_status:response.status,reason:"Roblox did not allow the request or returned an error."};
+    const data=await response.json();
+    if(!data||!Array.isArray(data.data)) return {status:"unverified",discord_url:null,http_status:response.status,reason:"Roblox returned an unexpected response."};
+    const found=data.data.find(isDiscordLink);
+    return {status:found?"available":"unavailable",discord_url:found?.url||null,http_status:response.status,reason:found?"Discord link found.":"No Discord link was listed in the successful response."};
+  } catch(error) {
+    return {status:"unverified",discord_url:null,http_status:null,reason:String(error?.message||"Request failed").slice(0,120)};
+  }
+}
 async function enrichDiscord(games) {
   let next=0;
   const workers=Array.from({length:Math.min(8,games.length)},async()=>{
@@ -182,21 +207,11 @@ async function enrichDiscord(games) {
         g.discord_verified=true;
         continue;
       }
-      try {
-        const data=await roblox(new URL("https://games.roblox.com/v1/games/"+encodeURIComponent(g.universe_id)+"/social-links/list"));
-        // A valid 200 response with an explicit data array is the only basis for a Yes/No result.
-        if(!data||!Array.isArray(data.data)) throw new Error("Social links response was not a valid list");
-        const found=data.data.find(isDiscordLink);
-        g.discord_url=found?.url||null;
-        g.discord_status=found?"available":"unavailable";
-        g.discord_verified=true;
-      } catch(error) {
-        // 401/403/404, rate limits, timeouts and malformed responses are NOT proof that Discord is absent.
-        g.discord_url=null;
-        g.discord_status="unverified";
-        g.discord_verified=false;
-        g.discord_check_error=String(error?.message||"Could not verify social links").slice(0,120);
-      }
+      const result=await checkDiscordUniverse(g.universe_id);
+      g.discord_url=result.discord_url;
+      g.discord_status=result.status;
+      g.discord_verified=result.status!=="unverified";
+      if(result.status==="unverified") g.discord_check_error=result.reason;
     }
   });
   await Promise.all(workers);
