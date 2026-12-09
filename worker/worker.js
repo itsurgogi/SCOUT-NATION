@@ -24,9 +24,9 @@ export default {
             COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
             COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
             FROM games g
-            WHERE lower(g.name)=lower(?) OR lower(g.name) LIKE lower(?) ESCAPE '\\'
-            ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END, g.name COLLATE NOCASE
-            LIMIT 200`).bind(q,pattern,q).all();
+            WHERE lower(g.name)=lower(?) OR (NOT EXISTS (SELECT 1 FROM games exact WHERE lower(exact.name)=lower(?)) AND lower(g.name) LIKE lower(?) ESCAPE '\\')
+            ORDER BY g.name COLLATE NOCASE
+            LIMIT 200`).bind(q,q,pattern).all();
           const rows=cached.results||[];
           if(rows.length) return json({success:true,games:rows,count:rows.length,cached:true,exact:rows.length===1&&String(rows[0].name).toLowerCase()===q.toLowerCase(),message:"Instant local catalogue search."},200,headers);
         }
