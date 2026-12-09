@@ -41,22 +41,41 @@ els.loadMore.addEventListener("click",()=>loadGames({append:true}));
 document.addEventListener("keydown",e=>{if(e.key==="/"&&!/input|textarea/i.test(document.activeElement.tagName)){e.preventDefault();els.search.focus()}});
 updateWatchlistButton();loadGames();setInterval(()=>{if(els.search.value.trim())loadGames()},30*60*1000);
 
-/* Theme-matched idle particles: only appear after genuine inactivity. */
+/* Low-memory theme particles: small pool, capped DPR/FPS, paused off-screen. */
 (()=>{
  const canvas=document.getElementById("idleParticles");
  if(!canvas)return;
- const ctx=canvas.getContext("2d");
- const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
- if(reduced)return;
- let width=0,height=0,particles=[],idleTimer=null,active=false,raf=0;
- const colors={original:"#91a9ff",flame:"#ff8b35",pookie:"#ef9bc4",purple:"#b58aff",neon:"#72ff8b",cyan:"#75eaff",black:"#ffffff",white:"#385b9d"};
- function resize(){width=canvas.width=Math.round(innerWidth*devicePixelRatio);height=canvas.height=Math.round(innerHeight*devicePixelRatio);ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
- function spawn(){const theme=document.body.dataset.theme||"original",color=colors[theme]||colors.original;particles=Array.from({length:24},()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:1+Math.random()*2.2,vx:(Math.random()-.5)*.22,vy:-.12-Math.random()*.32,a:.18+Math.random()*.35,color}))}
- function draw(){ctx.clearRect(0,0,innerWidth,innerHeight);for(const p of particles){p.x+=p.vx;p.y+=p.vy;if(p.y<-5){p.y=innerHeight+5;p.x=Math.random()*innerWidth}ctx.globalAlpha=p.a;ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;if(active)raf=requestAnimationFrame(draw)}
- function show(){if(active)return;active=true;spawn();document.body.classList.add("idle-particles");draw()}
- function hide(){active=false;cancelAnimationFrame(raf);document.body.classList.remove("idle-particles");ctx.clearRect(0,0,innerWidth,innerHeight)}
- function reset(){hide();clearTimeout(idleTimer);idleTimer=setTimeout(show,45000)}
+ const ctx=canvas.getContext("2d",{alpha:true});
+ const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ if(reduced||!ctx)return;
+ const LOW_RAM=!!(navigator.deviceMemory&&navigator.deviceMemory<=4)||((navigator.hardwareConcurrency||8)<=4);
+ const COUNT=LOW_RAM?7:12, DPR=Math.min(devicePixelRatio||1,LOW_RAM?1:1.25), FRAME_MS=LOW_RAM?66:50;
+ let w=0,h=0,items=[],timer=0,frame=0,last=0,active=false,visible=!document.hidden;
+ const palette={original:"#087cff",flame:"#ff7138",pookie:"#f3a5c5",purple:"#c29aff",neon:"#72ff83",cyan:"#65eaff",black:"#eeeeee",white:"#526b91"};
+ const rand=(a,b)=>a+Math.random()*(b-a);
+ function resize(){w=innerWidth;h=innerHeight;canvas.width=Math.round(w*DPR);canvas.height=Math.round(h*DPR);ctx.setTransform(DPR,0,0,DPR,0,0)}
+ function make(){const t=document.body.dataset.theme||"original";items=Array.from({length:COUNT},()=>({x:rand(0,w),y:rand(0,h),s:rand(5,12),vx:rand(-.18,.18),vy:rand(-.25,.12),a:rand(.35,.8),r:rand(0,6.28),spin:rand(-.012,.012),phase:rand(0,6.28),life:rand(0,1),t}));}
+ function pathPetal(p){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.beginPath();ctx.moveTo(0,-p.s);ctx.bezierCurveTo(p.s*.9,-p.s*.65,p.s*.8,p.s*.65,0,p.s);ctx.bezierCurveTo(-p.s*.8,p.s*.65,-p.s*.9,-p.s*.65,0,-p.s);ctx.fill();ctx.restore()}
+ function cube(p){const s=p.s*.65,x=p.x,y=p.y;ctx.beginPath();ctx.moveTo(x,y-s);ctx.lineTo(x+s,y-s*.45);ctx.lineTo(x,y+s*.1);ctx.lineTo(x-s,y-s*.45);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.moveTo(x-s,y-s*.45);ctx.lineTo(x-s,y+s*.65);ctx.lineTo(x,y+s*1.2);ctx.lineTo(x+s,y+s*.65);ctx.lineTo(x+s,y-s*.45);ctx.moveTo(x,y+s*.1);ctx.lineTo(x,y+s*1.2);ctx.stroke()}
+ function drawParticle(p,now){const t=p.t,c=palette[t];ctx.globalAlpha=p.a;ctx.strokeStyle=c;ctx.fillStyle=c;ctx.lineWidth=1.5;
+  if(t==="pookie"){pathPetal(p)}
+  else if(t==="black"){ctx.beginPath();ctx.ellipse(p.x,p.y,p.s*1.15,p.s*.58,p.r,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.ellipse(p.x,p.y,p.s*.48,p.s*.25,p.r,0,Math.PI*2);ctx.stroke();for(let i=0;i<3;i++){const a=p.r+i*2.09;ctx.beginPath();ctx.moveTo(p.x+Math.cos(a)*p.s*.5,p.y+Math.sin(a)*p.s*.25);ctx.lineTo(p.x+Math.cos(a)*p.s,p.y+Math.sin(a)*p.s*.5);ctx.stroke()}}
+  else if(t==="white"){cube(p)}
+  else if(t==="neon"){ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(p.x,p.y-p.s*1.8);ctx.lineTo(p.x+p.s*.18,p.y+p.s*1.8);ctx.stroke()}
+  else if(t==="cyan"){ctx.beginPath();ctx.moveTo(p.x-p.s,p.y-p.s);ctx.lineTo(p.x+p.s*.1,p.y-p.s*.15);ctx.lineTo(p.x-p.s*.25,p.y+p.s*.15);ctx.lineTo(p.x+p.s,p.y+p.s);ctx.stroke()}
+  else if(t==="flame"){ctx.beginPath();ctx.moveTo(p.x,p.y+p.s);ctx.quadraticCurveTo(p.x-p.s,p.y,p.x,p.y-p.s*1.5);ctx.quadraticCurveTo(p.x+p.s,p.y,p.x,p.y+p.s);ctx.fill()}
+  else {ctx.beginPath();ctx.arc(p.x,p.y,p.s,0,Math.PI*2);ctx.stroke();ctx.font="bold "+Math.max(8,p.s*1.2)+"px Arial";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("SN",p.x,p.y)}
+  ctx.globalAlpha=1;
+ }
+ function tick(now){if(!active||!visible)return;if(now-last<FRAME_MS){frame=requestAnimationFrame(tick);return}last=now;ctx.clearRect(0,0,w,h);for(const p of items){p.x+=p.vx;p.y+=p.vy;p.r+=p.spin;if(p.y<-24){p.y=h+20;p.x=rand(0,w)}if(p.x<-25)p.x=w+20;if(p.x>w+25)p.x=-20;
+   if(p.t==="flame"||p.t==="cyan")p.a=.25+.55*(.5+.5*Math.sin(now*.004+p.phase));drawParticle(p,now)}
+  frame=requestAnimationFrame(tick)}
+ function show(){if(active||!visible)return;active=true;make();document.body.classList.add("idle-particles");last=0;frame=requestAnimationFrame(tick)}
+ function hide(){active=false;cancelAnimationFrame(frame);document.body.classList.remove("idle-particles");ctx.clearRect(0,0,w,h)}
+ function reset(){hide();clearTimeout(timer);timer=setTimeout(show,45000)}
  ["pointerdown","pointermove","keydown","scroll","touchstart","click"].forEach(e=>addEventListener(e,reset,{passive:true}));
- addEventListener("resize",resize);resize();reset();
- const observer=new MutationObserver(()=>{if(active)spawn()});observer.observe(document.body,{attributes:true,attributeFilter:["data-theme"]});
+ document.addEventListener("visibilitychange",()=>{visible=!document.hidden;if(!visible)hide();else reset()});
+ addEventListener("resize",()=>{resize();if(active)make()},{passive:true});
+ new MutationObserver(()=>{if(active)make()}).observe(document.body,{attributes:true,attributeFilter:["data-theme"]});
+ resize();reset();
 })();
