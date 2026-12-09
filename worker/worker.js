@@ -118,17 +118,17 @@ async function discover() {
   return hydrate(candidates.slice(0,SEARCH_LIMIT));
 }
 async function hydrate(items) {
-  const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
+  const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
   if(!ids.length)return [];
   const batches=[];
   for(let i=0;i<ids.length;i+=50){const u=new URL(GAMES_API);u.searchParams.set("universeIds",ids.slice(i,i+50).join(","));batches.push(roblox(u).catch(()=>({data:[]})));}
   const responses=await Promise.all(batches);
   return responses.flatMap(d=>(d.data||[]).map(g=>{
     const links=Array.isArray(g.socialLinks)?g.socialLinks:[];
-    const discord=links.find(x=>/discord\\.gg|discord\\.com/i.test(String(x.url||"")));
+    const discord=links.find(x=>/discord\.gg|discord\.com/i.test(String(x.url||"")));
     const socialKnown=Array.isArray(g.socialLinks);
     return {game_id:String(g.rootPlaceId||""),universe_id:String(g.id),name:g.name||"Unknown experience",creator_name:g.creator?.name||"Unknown creator",creator_id:g.creator?.id||null,creator_type:g.creator?.type||null,player_count:Number(g.playing)||0,visits:Number(g.visits)||0,favorites:Number(g.favoritedCount)||0,max_players:Number(g.maxPlayers)||0,genre:g.genre||g.genre_l1||"Unknown",created:g.created||null,updated:g.updated||null,discord_url:discord?.url||null,discord_status:discord?"available":socialKnown?"unavailable":"unverified",discord_verified:!!discord||socialKnown,source:"Roblox public APIs"};
-  })).filter(g=>g.game_id&&g.universe_id));
+  })).filter(g=>g.game_id&&g.universe_id);
 }
 function dedupe(items){const m=new Map();for(const x of items){const id=String(x.universeId??x.universe_id??x.id??x.universe_id??"");if(id&&!m.has(id))m.set(id,x)}return [...m.values()]}
 async function saveSnapshots(db,games){
