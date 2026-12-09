@@ -1,6 +1,12 @@
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // Serve website files for normal website visits.
+    if (!url.pathname.startsWith("/api/")) {
+      return env.ASSETS.fetch(request);
+    }
 
     const corsHeaders = {
       "Access-Control-Allow-Origin": "*",
@@ -47,8 +53,7 @@ export default {
 
         const response = await fetch(robloxURL.toString(), {
           headers: {
-            "Accept": "application/json",
-            "User-Agent": "ScoutNationGameMonitor/1.0"
+            "Accept": "application/json"
           }
         });
 
@@ -82,10 +87,7 @@ export default {
             Number(game.playerCount ?? game.playing ?? 0),
           visits:
             Number(game.totalVisits ?? game.visits ?? 0),
-          universe_id:
-            game.universeId || null,
-
-          // Discord details have not been independently verified.
+          universe_id: game.universeId || null,
           discord_url: null,
           discord_status: "unverified",
           discord_verified: false
@@ -115,8 +117,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // Scheduled discovery and persistent game collection
-    // will be added when we configure the database.
+    // Automatic game collection will be added later.
   }
 };
 
