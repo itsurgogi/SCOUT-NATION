@@ -38,4 +38,4 @@ els.search.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=s
 els.sort.addEventListener("change",render);
 els.loadMore.addEventListener("click",()=>loadGames({append:true}));
 document.addEventListener("keydown",e=>{if(e.key==="/"&&!/input|textarea/i.test(document.activeElement.tagName)){e.preventDefault();els.search.focus()}});
-updateWatchlistButton();loadGames();setInterval(()=>loadGames(),30*60*1000);
+updateWatchlistButton();loadGames();setInterval(()=>{if(els.search.value.trim())loadGames()},30*60*1000);
