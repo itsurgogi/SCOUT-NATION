@@ -1,6 +1,6 @@
 "use strict";
-const API_URL="/api/games", WATCHLIST_KEY="scout_nation_watchlist", THEME_KEY="scout_nation_theme", MAX_WATCHLIST=5;
-let allGames=[], nextPage=null, showingWatchlist=false, discordFilter="all", appliedFilters={minCcu:"",maxCcu:"",minVisits:"",maxVisits:""}, currentTheme=localStorage.getItem(THEME_KEY)||"original", previousTheme=currentTheme, previewTheme=currentTheme, searchTimer=null;
+const API_URL="/api/games", WATCHLIST_KEY="scout_nation_watchlist", THEME_KEY="scout_nation_theme", LOW_RAM_KEY="scout_nation_low_ram", MAX_WATCHLIST=5;
+let allGames=[], nextPage=null, showingWatchlist=false, discordFilter="all", appliedFilters={minCcu:"",maxCcu:"",minVisits:"",maxVisits:""}, currentTheme=localStorage.getItem(THEME_KEY)||"original", previousTheme=currentTheme, previewTheme=currentTheme, searchTimer=null, lowRam=localStorage.getItem(LOW_RAM_KEY)==="true";
 const $=id=>document.getElementById(id);
 const els={search:$("search"),sort:$("sort"),gameList:$("gameList"),gameCount:$("gameCount"),totalGames:$("totalGames"),totalPlayers:$("totalPlayers"),lastUpdated:$("lastUpdated"),watchlistButton:$("watchlistButton"),watchlistCount:$("watchlistCount"),listTitle:$("listTitle"),notice:$("notice"),loadMore:$("loadMore"),pageInfo:$("pageInfo"),filterMessage:$("filterMessage")};
 function number(v){const n=Number(v);return Number.isFinite(n)?n:0}
@@ -11,7 +11,7 @@ function gameName(g){return g.name||g.title||"Unknown experience"}
 function getWatchlist(){try{const x=JSON.parse(localStorage.getItem(WATCHLIST_KEY)||"[]");return Array.isArray(x)?x.slice(0,MAX_WATCHLIST).map(String):[]}catch{return []}}
 function saveWatchlist(x){localStorage.setItem(WATCHLIST_KEY,JSON.stringify(x.slice(0,MAX_WATCHLIST)));updateWatchlistButton()}
 function updateWatchlistButton(){const n=getWatchlist().length;els.watchlistCount.textContent=n+"/5";els.watchlistButton.classList.toggle("watching",showingWatchlist)}
-function setTheme(name){document.body.dataset.theme=name;document.querySelectorAll("[data-theme-choice]").forEach(b=>b.classList.toggle("selected",b.dataset.themeChoice===name))}
+function setTheme(name){if(lowRam&&!["original","black"].includes(name))name="original";document.body.dataset.theme=name;document.querySelectorAll("[data-theme-choice]").forEach(b=>{b.classList.toggle("selected",b.dataset.themeChoice===name);b.hidden=lowRam&&!["original","black"].includes(b.dataset.themeChoice)})}\nfunction setLowRam(enabled){lowRam=!!enabled;localStorage.setItem(LOW_RAM_KEY,String(lowRam));document.body.classList.toggle("low-ram",lowRam);$("lowRamToggle").checked=lowRam;if(lowRam&&!["original","black"].includes(previewTheme)){previewTheme="original";currentTheme="original";localStorage.setItem(THEME_KEY,currentTheme)}setTheme(previewTheme)}
 function openSettings(){previousTheme=currentTheme;previewTheme=currentTheme;setTheme(previewTheme);$("settingsDialog").showModal()}
 function closeSettings(restore){if(restore){previewTheme=previousTheme;setTheme(previousTheme)}$("settingsDialog").close()}
 $("settingsButton").addEventListener("click",openSettings);
