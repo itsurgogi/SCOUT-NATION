@@ -152,7 +152,7 @@ async function enrichDiscord(games) {
       try{
         const d=await roblox(new URL("https://games.roblox.com/v1/games/"+encodeURIComponent(g.universe_id)+"/social-links/list"));
         const links=Array.isArray(d.data)?d.data:[];
-        const link=links.find(x=>String(x.type||x.socialMediaType||"").toLowerCase().includes("discord")||/discord\\.gg|discord\\.com/i.test(String(x.url||"")));
+        const link=links.find(x=>String(x.type||x.socialMediaType||"").toLowerCase().includes("discord")||/discord\.gg|discord\.com/i.test(String(x.url||"")));
         g.discord_url=link?.url||null;
         g.discord_status=link?"available": "unavailable";
         g.discord_verified=true;
