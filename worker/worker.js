@@ -17,20 +17,29 @@ export default {
       if (url.pathname === "/api/games") {
         const q=(url.searchParams.get("search")||"").trim().slice(0,80);
         if (!q) return json({success:true,games:[],message:"Enter a game name."},200,headers);
-        // Search the stored catalogue first. Exact name matches rank first and return immediately.
+        // Indexed local search: exact title wins; otherwise return every substring match.
         if(env.DB) {
-          const pattern="%"+q.replace(/[\\%_]/g,"\\$&")+"%";
-          const cached=await env.DB.prepare(`SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
-            COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
-            COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
+          const started=Date.now();
+          await ensureNameIndex(env.DB);
+          const grams=uniqueGrams(q.toLowerCase()), marks=grams.map(()=>"?").join(",");
+          const matchSql=grams.length===1
+            ? "SELECT universe_id FROM game_name_grams WHERE gram=?"
+            : "SELECT universe_id FROM game_name_grams WHERE gram IN ("+marks+") GROUP BY universe_id HAVING COUNT(DISTINCT gram)=?";
+          const matchArgs=grams.length===1?grams:[...grams,grams.length];
+          const sql=`WITH exact AS (SELECT universe_id FROM games WHERE lower(name)=lower(?) LIMIT 1),
+            matched AS (${matchSql})
+            SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
+              COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
+              COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
             FROM games g
-            WHERE lower(g.name)=lower(?) OR (NOT EXISTS (SELECT 1 FROM games exact WHERE lower(exact.name)=lower(?)) AND lower(g.name) LIKE lower(?) ESCAPE '\\')
-            ORDER BY g.name COLLATE NOCASE
-            LIMIT 200`).bind(q,q,pattern).all();
-          const rows=cached.results||[];
-          if(rows.length) return json({success:true,games:rows,count:rows.length,cached:true,exact:rows.length===1&&String(rows[0].name).toLowerCase()===q.toLowerCase(),message:"Instant local catalogue search."},200,headers);
+            WHERE g.universe_id IN (SELECT universe_id FROM exact)
+               OR (NOT EXISTS (SELECT 1 FROM exact) AND g.universe_id IN (SELECT universe_id FROM matched) AND instr(lower(g.name),lower(?))>0)
+            ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END,g.name COLLATE NOCASE
+            LIMIT 200`;
+          const result=await env.DB.prepare(sql).bind(q,...matchArgs,q,q).all();
+          const rows=result.results||[];
+          return json({success:true,games:rows,count:rows.length,cached:true,exact:rows.length===1&&String(rows[0].name).toLowerCase()===q.toLowerCase(),search_ms:Date.now()-started,message:rows.length?"Indexed local catalogue search.":"No matching game in the Scout Nation catalogue yet."},200,headers);
         }
-        if(env.DB) return json({success:true,games:[],count:0,cached:true,message:"No matching game in the Scout Nation catalogue yet."},200,headers);
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
         const games=await hydrate(data.items,{checkDiscord:false});
         return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search fallback."},200,headers);
@@ -81,6 +90,7 @@ export default {
       if(env.DB) {
         await ensureSocialTable(env.DB);
         await saveSnapshots(env.DB,unique);
+        await backfillNameIndex(env.DB,300);
         await env.DB.prepare("INSERT INTO monitor_runs(run_at, games_seen) VALUES(datetime('now'), ?)").bind(unique.length).run();
       }
     })());
@@ -195,12 +205,33 @@ async function ensureSocialTable(db){
   await db.prepare("CREATE TABLE IF NOT EXISTS game_social_links(universe_id TEXT PRIMARY KEY,discord_url TEXT,status TEXT NOT NULL DEFAULT 'unverified',player_count INTEGER NOT NULL DEFAULT 0,visits INTEGER NOT NULL DEFAULT 0,favorites INTEGER NOT NULL DEFAULT 0,checked_at TEXT)").run();
 }
 function dedupe(items){const m=new Map();for(const x of items){const id=String(x.universeId??x.universe_id??x.id??x.universe_id??"");if(id&&!m.has(id))m.set(id,x)}return [...m.values()]}
+function uniqueGrams(value){
+  const n=value.length>=3?3:value.length,out=new Set();
+  if(!n)return [];
+  for(let i=0;i<=value.length-n;i++)out.add(value.slice(i,i+n));
+  return [...out];
+}
+async function ensureNameIndex(db){
+  await db.prepare("CREATE TABLE IF NOT EXISTS game_name_grams(gram TEXT NOT NULL,universe_id TEXT NOT NULL,PRIMARY KEY(gram,universe_id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_game_name_grams_gram ON game_name_grams(gram,universe_id)").run();
+}
+async function saveNameGrams(db,universeId,name){
+  const value=String(name||"").toLowerCase(),grams=new Set();
+  for(let n=1;n<=Math.min(3,value.length);n++)for(let i=0;i<=value.length-n;i++)grams.add(value.slice(i,i+n));
+  if(grams.size)await db.batch([...grams].map(gram=>db.prepare("INSERT OR IGNORE INTO game_name_grams(gram,universe_id) VALUES(?,?)").bind(gram,universeId)));
+}
+async function backfillNameIndex(db,limit=300){
+  const rows=await db.prepare("SELECT g.universe_id,g.name FROM games g WHERE NOT EXISTS (SELECT 1 FROM game_name_grams x WHERE x.universe_id=g.universe_id) LIMIT ?").bind(limit).all();
+  for(const row of rows.results||[])await saveNameGrams(db,row.universe_id,row.name);
+}
 async function saveSnapshots(db,games){
   await ensureSocialTable(db);
+  await ensureNameIndex(db);
   const now=new Date().toISOString().replace("T"," ").replace("Z","");
   for(const g of games){
     await db.prepare("INSERT INTO games(universe_id,root_place_id,name,creator_name,genre,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET root_place_id=excluded.root_place_id,name=excluded.name,creator_name=excluded.creator_name,genre=excluded.genre,last_seen=excluded.last_seen")
       .bind(g.universe_id,g.game_id,g.name,g.creator_name,g.genre,now).run();
+    await saveNameGrams(db,g.universe_id,g.name);
     await db.prepare("INSERT INTO snapshots(universe_id,captured_at,playing,visits,favorites) VALUES(?,?,?,?,?)")
       .bind(g.universe_id,now,g.player_count,g.visits,g.favorites).run();
     await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,player_count,visits,favorites,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,player_count=excluded.player_count,visits=excluded.visits,favorites=excluded.favorites,checked_at=excluded.checked_at")
