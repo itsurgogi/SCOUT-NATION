@@ -69,9 +69,13 @@ export default {
 };
 
 async function roblox(url) {
-  const r=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"ScoutNationMonitor/1.0"}});
-  if(!r.ok) throw new Error("Roblox returned HTTP "+r.status);
-  return r.json();
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort("Roblox request timed out"),8000);
+  try {
+    const r=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"ScoutNationMonitor/1.0"},signal:controller.signal});
+    if(!r.ok) throw new Error("Roblox returned HTTP "+r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 async function searchRoblox(query,pageToken="") {
   const u=new URL(SEARCH_API);u.searchParams.set("SearchQuery",query);u.searchParams.set("SessionId",crypto.randomUUID());u.searchParams.set("pageType","all");
@@ -88,12 +92,30 @@ function collectCandidates(root) {
   }return out;
 }
 async function discover() {
-  const session=crypto.randomUUID(),u=new URL(EXPLORE_API);u.searchParams.set("sessionId",session);u.searchParams.set("device","computer");u.searchParams.set("country","all");
-  const sorts=await roblox(u);const ids=[];
-  const list=Array.isArray(sorts.sorts)?sorts.sorts:Array.isArray(sorts)?sorts:[];
-  for(const s of list.slice(0,8)){const id=s.sortId||s.id;if(!id)continue;try{const p=new URL(SORT_CONTENT_API);p.searchParams.set("sessionId",session);p.searchParams.set("sortId",id);const d=await roblox(p);ids.push(...collectCandidates(d));}catch{}}
-  for(const term of DISCOVERY_TERMS.slice(0,8)){try{const d=await searchRoblox(term);ids.push(...d.items);}catch{}}
-  return hydrate(dedupe(ids).slice(0,SEARCH_LIMIT*4));
+  const session=crypto.randomUUID(), ids=[];
+  // Chart discovery is best-effort: if Roblox changes this endpoint, keyword search still works.
+  try {
+    const u=new URL(EXPLORE_API);u.searchParams.set("sessionId",session);u.searchParams.set("device","computer");u.searchParams.set("country","all");
+    const sorts=await roblox(u);
+    const list=Array.isArray(sorts.sorts)?sorts.sorts:Array.isArray(sorts)?sorts:[];
+    const chartJobs=list.slice(0,6).map(async s=>{
+      const id=s.sortId||s.id;if(!id)return [];
+      const p=new URL(SORT_CONTENT_API);p.searchParams.set("sessionId",session);p.searchParams.set("sortId",id);
+      try{return collectCandidates(await roblox(p));}catch{return [];}
+    });
+    const chartResults=await Promise.all(chartJobs);
+    for(const group of chartResults)ids.push(...group);
+  } catch (e) {
+    // Continue with keyword discovery below.
+  }
+  const terms=DISCOVERY_TERMS.slice(0,8);
+  const searchResults=await Promise.all(terms.map(async term=>{
+    try{return (await searchRoblox(term)).items;}catch{return [];}
+  }));
+  for(const group of searchResults)ids.push(...group);
+  const candidates=dedupe(ids);
+  if(!candidates.length) throw new Error("Roblox discovery returned no usable games. Roblox may be rate-limiting or have changed its public response.");
+  return hydrate(candidates.slice(0,SEARCH_LIMIT*4));
 }
 async function hydrate(items) {
   const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
