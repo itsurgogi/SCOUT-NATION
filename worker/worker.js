@@ -30,10 +30,9 @@ export default {
           const rows=cached.results||[];
           if(rows.length) return json({success:true,games:rows,count:rows.length,cached:true,exact:rows.length===1&&String(rows[0].name).toLowerCase()===q.toLowerCase(),message:"Instant local catalogue search."},200,headers);
         }
-        // Only use Roblox's remote search when the local catalogue has no match.
+        if(env.DB) return json({success:true,games:[],count:0,cached:true,message:"No matching game in the Scout Nation catalogue yet."},200,headers);
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
         const games=await hydrate(data.items,{checkDiscord:false});
-        if(env.DB && games.length) await saveSnapshots(env.DB,games);
         return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search fallback."},200,headers);
       }
       if (url.pathname === "/api/trending") {
