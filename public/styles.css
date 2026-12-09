@@ -21,3 +21,19 @@ body[data-theme=flame] .hero-core{animation:ember 3s ease-in-out infinite}body[d
 @media(max-width:430px){.hero-mark{display:none}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat strong{font-size:18px}.stat{padding:12px 8px}.stat-label{letter-spacing:.4px}.theme-grid{grid-template-columns:repeat(4,1fr)}.theme-option{padding:9px 3px}.swatch{width:35px;height:26px}.watchlist-button span{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .toolbar{grid-template-columns:minmax(200px,1fr) 165px 165px 110px}@media(max-width:760px){.toolbar{grid-template-columns:1fr 1fr}.toolbar .search-box{grid-column:1/-1}.toolbar select,.toolbar .primary-button{width:100%;min-height:42px}}
+/* Optional low-memory mode: preserve the layout, remove motion and ambient effects. */
+.low-ram *, .low-ram *::before, .low-ram *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+.low-ram .ambient,.low-ram .orbit{display:none!important;}
+.low-ram .hero-core{box-shadow:none!important;transform:none!important;}
+.low-ram .theme-option[hidden]{display:none!important;}
+.low-ram-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+.low-ram-setting strong,.low-ram-setting small{display:block;}
+.low-ram-setting strong{font-size:12px;}
+.low-ram-setting small{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.5;}
+.switch{position:relative;display:inline-flex;flex-shrink:0;}
+.switch input{position:absolute;opacity:0;width:1px;height:1px;}
+.switch-track{width:42px;height:24px;border-radius:20px;background:var(--border);position:relative;transition:background .2s;}
+.switch-track::after{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:white;transition:transform .2s;}
+.switch input:checked+.switch-track{background:var(--accent);}
+.switch input:checked+.switch-track::after{transform:translateX(18px);background:var(--bg);}
+.switch input:focus-visible+.switch-track{outline:2px solid var(--accent);outline-offset:3px;}
