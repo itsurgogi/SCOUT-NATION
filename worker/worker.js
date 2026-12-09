@@ -18,7 +18,7 @@ export default {
         const q=(url.searchParams.get("search")||"").trim().slice(0,80);
         if (!q) return json({success:true,games:[],message:"Enter a game name, creator or keyword."},200,headers);
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
-        const games=await hydrate(data.items);
+        const games=await hydrate(data.items,{checkDiscord:false});
         if(env.DB && games.length) await saveSnapshots(env.DB,games);
         if(games.length) return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search results with current CCU and visit totals."},200,headers);
         if(env.DB) {
@@ -81,7 +81,7 @@ export default {
 
 async function roblox(url) {
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort("Roblox request timed out"),8000);
+  const timer=setTimeout(()=>controller.abort("Roblox request timed out"),5000);
   try {
     const r=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"ScoutNationMonitor/1.0"},signal:controller.signal});
     if(!r.ok) throw new Error("Roblox returned HTTP "+r.status);
@@ -128,7 +128,7 @@ async function discover() {
   if(!candidates.length) throw new Error("Roblox discovery returned no usable games. Roblox may be rate-limiting or have changed its public response.");
   return hydrate(candidates.slice(0,SEARCH_LIMIT));
 }
-async function hydrate(items) {
+async function hydrate(items,{checkDiscord=true}={}) {
   const ids=[...new Set(items.map(x=>String(x.universeId??x.universe_id??x.id??"")).filter(x=>/^\d+$/.test(x)))].slice(0,SEARCH_LIMIT);
   if(!ids.length)return [];
   const batches=[];
@@ -140,7 +140,7 @@ async function hydrate(items) {
     const socialKnown=Array.isArray(g.socialLinks);
     return {game_id:String(g.rootPlaceId||""),universe_id:String(g.id),name:g.name||"Unknown experience",creator_name:g.creator?.name||"Unknown creator",creator_id:g.creator?.id||null,creator_type:g.creator?.type||null,player_count:Number(g.playing)||0,visits:Number(g.visits)||0,favorites:Number(g.favoritedCount)||0,max_players:Number(g.maxPlayers)||0,genre:g.genre||g.genre_l1||"Unknown",created:g.created||null,updated:g.updated||null,discord_url:discord?.url||null,discord_status:discord?"available":socialKnown?"unavailable":"unverified",discord_verified:!!discord||socialKnown,source:"Roblox public APIs"};
   })).filter(g=>g.game_id&&g.universe_id);
-  await enrichDiscord(games);
+  if(checkDiscord) await enrichDiscord(games);
   return games;
 }
 function isDiscordLink(link) {
