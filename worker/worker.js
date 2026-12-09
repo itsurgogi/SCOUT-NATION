@@ -214,6 +214,7 @@ function uniqueGrams(value){
 async function ensureNameIndex(db){
   await db.prepare("CREATE TABLE IF NOT EXISTS game_name_grams(gram TEXT NOT NULL,universe_id TEXT NOT NULL,PRIMARY KEY(gram,universe_id))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_game_name_grams_gram ON game_name_grams(gram,universe_id)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_games_name_lower ON games(lower(name))").run();
 }
 async function saveNameGrams(db,universeId,name){
   const value=String(name||"").toLowerCase(),grams=new Set();
