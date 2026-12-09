@@ -156,8 +156,10 @@ async function enrichDiscord(games) {
         g.discord_url=link?.url||null;
         g.discord_status=link?"available": "unavailable";
         g.discord_verified=true;
-      }catch{
-        g.discord_url=null;g.discord_status="unverified";g.discord_verified=false;
+      }catch(error){
+        const message=String(error?.message||"");
+        if(/HTTP 404/.test(message)){g.discord_url=null;g.discord_status="unavailable";g.discord_verified=true;}
+        else {g.discord_url=null;g.discord_status="unverified";g.discord_verified=false;}
       }
     }
   });
