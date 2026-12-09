@@ -16,16 +16,25 @@ export default {
       if (url.pathname === "/api/health") return json({ok:true,service:"Scout Nation Roblox Monitor",source:"Roblox public APIs",database:!!env.DB,history:!!env.DB?"enabled":"requires Cloudflare D1 binding named DB",refresh:"30-minute scheduled discovery"},200,headers);
       if (url.pathname === "/api/games") {
         const q=(url.searchParams.get("search")||"").trim().slice(0,80);
-        if (!q) return json({success:true,games:[],message:"Enter a game name, creator or keyword."},200,headers);
+        if (!q) return json({success:true,games:[],message:"Enter a game name."},200,headers);
+        // Search the stored catalogue first. Exact name matches rank first and return immediately.
+        if(env.DB) {
+          const pattern="%"+q.replace(/[\\%_]/g,"\\$&")+"%";
+          const cached=await env.DB.prepare(`SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
+            COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
+            COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
+            FROM games g
+            WHERE lower(g.name)=lower(?) OR lower(g.name) LIKE lower(?) ESCAPE '\\'
+            ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END, g.name COLLATE NOCASE
+            LIMIT 200`).bind(q,pattern,q).all();
+          const rows=cached.results||[];
+          if(rows.length) return json({success:true,games:rows,count:rows.length,cached:true,exact:rows.length===1&&String(rows[0].name).toLowerCase()===q.toLowerCase(),message:"Instant local catalogue search."},200,headers);
+        }
+        // Only use Roblox's remote search when the local catalogue has no match.
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
         const games=await hydrate(data.items,{checkDiscord:false});
         if(env.DB && games.length) await saveSnapshots(env.DB,games);
-        if(games.length) return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search results with current CCU and visit totals."},200,headers);
-        if(env.DB) {
-          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,s.discord_url,s.status AS discord_status,COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id WHERE g.name LIKE ? OR g.creator_name LIKE ? OR g.universe_id LIKE ? ORDER BY g.last_seen DESC LIMIT 100").bind("%"+q+"%","%"+q+"%","%"+q+"%").all();
-          return json({success:true,games:cached.results||[],count:cached.results?.length||0,cached:true,message:"Roblox search is temporarily unavailable; showing saved matches and their latest recorded stats."},200,headers);
-        }
-        return json({success:true,games:[],count:0,message:"No games found. Try another search."},200,headers);
+        return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search fallback."},200,headers);
       }
       if (url.pathname === "/api/trending") {
         if(env.DB) {
