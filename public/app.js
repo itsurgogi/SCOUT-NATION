@@ -36,7 +36,7 @@ els.gameList.addEventListener("click",e=>{const b=e.target.closest("[data-watch]
 els.watchlistButton.addEventListener("click",()=>{showingWatchlist=!showingWatchlist;els.watchlistButton.querySelector("span").textContent=showingWatchlist?"Show all games":"My Watchlist";render()});
 els.search.addEventListener("keydown",e=>{if(e.key==="Enter")loadGames()});
 $("searchButton").addEventListener("click",()=>loadGames());
-els.search.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadGames(),120)});
+els.search.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadGames(),280)});
 $("sort").addEventListener("change",()=>{currentPage=1;render()});
 $("genreFilter").addEventListener("change",()=>{currentPage=1;render()});
 $("prevPage").addEventListener("click",()=>{if(currentPage>1){currentPage--;render()}});$("nextPage").addEventListener("click",()=>{if(currentPage<Math.ceil(filteredGames().length/pageSize)){currentPage++;render()}});
