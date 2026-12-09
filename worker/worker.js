@@ -72,7 +72,6 @@ export default {
       const unique=dedupe(games);
       if(env.DB) {
         await ensureSocialTable(env.DB);
-        await enrichDiscord(unique);
         await saveSnapshots(env.DB,unique);
         await env.DB.prepare("INSERT INTO monitor_runs(run_at, games_seen) VALUES(datetime('now'), ?)").bind(unique.length).run();
       }
@@ -144,22 +143,41 @@ async function hydrate(items) {
   await enrichDiscord(games);
   return games;
 }
+function isDiscordLink(link) {
+  const type=String(link?.type||link?.socialMediaType||link?.socialLinkType||"").toLowerCase().replace(/[ _-]/g,"");
+  if(type==="discord") return true;
+  try {
+    const host=new URL(String(link?.url||"")).hostname.toLowerCase();
+    return host==="discord.gg"||host.endsWith(".discord.gg")||host==="discord.com"||host.endsWith(".discord.com")||host==="discordapp.com"||host.endsWith(".discordapp.com");
+  } catch { return false; }
+}
 async function enrichDiscord(games) {
   let next=0;
-  const workers=Array.from({length:Math.min(16,games.length)},async()=>{
-    while(next<games.length){
+  const workers=Array.from({length:Math.min(8,games.length)},async()=>{
+    while(next<games.length) {
       const g=games[next++];
-      try{
-        const d=await roblox(new URL("https://games.roblox.com/v1/games/"+encodeURIComponent(g.universe_id)+"/social-links/list"));
-        const links=Array.isArray(d.data)?d.data:[];
-        const link=links.find(x=>String(x.type||x.socialMediaType||"").toLowerCase().includes("discord")||/discord\.gg|discord\.com/i.test(String(x.url||"")));
-        g.discord_url=link?.url||null;
-        g.discord_status=link?"available": "unavailable";
+      // Use social links already included in metadata only when Roblox explicitly returned the field.
+      if(Array.isArray(g.socialLinks)) {
+        const found=g.socialLinks.find(isDiscordLink);
+        g.discord_url=found?.url||null;
+        g.discord_status=found?"available":"unavailable";
         g.discord_verified=true;
-      }catch(error){
-        const message=String(error?.message||"");
-        if(/HTTP 404/.test(message)){g.discord_url=null;g.discord_status="unavailable";g.discord_verified=true;}
-        else {g.discord_url=null;g.discord_status="unverified";g.discord_verified=false;}
+        continue;
+      }
+      try {
+        const data=await roblox(new URL("https://games.roblox.com/v1/games/"+encodeURIComponent(g.universe_id)+"/social-links/list"));
+        // A valid 200 response with an explicit data array is the only basis for a Yes/No result.
+        if(!data||!Array.isArray(data.data)) throw new Error("Social links response was not a valid list");
+        const found=data.data.find(isDiscordLink);
+        g.discord_url=found?.url||null;
+        g.discord_status=found?"available":"unavailable";
+        g.discord_verified=true;
+      } catch(error) {
+        // 401/403/404, rate limits, timeouts and malformed responses are NOT proof that Discord is absent.
+        g.discord_url=null;
+        g.discord_status="unverified";
+        g.discord_verified=false;
+        g.discord_check_error=String(error?.message||"Could not verify social links").slice(0,120);
       }
     }
   });
