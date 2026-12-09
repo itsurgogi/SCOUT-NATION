@@ -16,17 +16,27 @@ export default {
       if (url.pathname === "/api/health") return json({ok:true,service:"Scout Nation Roblox Monitor",source:"Roblox public APIs",database:!!env.DB,history:!!env.DB?"enabled":"requires Cloudflare D1 binding named DB",refresh:"30-minute scheduled discovery"},200,headers);
       if (url.pathname === "/api/games") {
         const q=(url.searchParams.get("search")||"").trim().slice(0,80);
-        if (!q) return json({success:true,games:[],message:"Search for a Roblox experience, creator or keyword. Trending discovery is available separately."},200,headers);
+        if (!q) return json({success:true,games:[],message:"Enter a game name, creator or keyword."},200,headers);
+        if(env.DB) {
+          await ensureSocialTable(env.DB);
+          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,COALESCE(s.discord_url,NULL) AS discord_url,COALESCE(s.status,'unverified') AS discord_status FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id WHERE g.name LIKE ? OR g.creator_name LIKE ? OR g.universe_id LIKE ? ORDER BY g.last_seen DESC LIMIT 100").bind("%"+q+"%","%"+q+"%","%"+q+"%").all();
+          if(cached.results?.length) return json({success:true,games:cached.results.map(g=>({...g,player_count:0,visits:0,discord_verified:g.discord_status!=="unverified"})),count:cached.results.length,cached:true,message:"Showing saved matches. Live stats refresh during scheduled discovery."},200,headers);
+        }
         const data=await searchRoblox(q,url.searchParams.get("cursor")||"");
         const games=await hydrate(data.items);
         if(env.DB) await saveSnapshots(env.DB,games);
-        return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox public data. Historical comparisons appear after snapshots have been collected."},200,headers);
+        return json({success:true,games,count:games.length,nextPageCursor:data.next,message:"Live Roblox search results."},200,headers);
       }
       if (url.pathname === "/api/trending") {
+        if(env.DB) {
+          await ensureSocialTable(env.DB);
+          const cached=await env.DB.prepare("SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,COALESCE(s.discord_url,NULL) AS discord_url,COALESCE(s.status,'unverified') AS discord_status,COALESCE(s.player_count,0) AS player_count,COALESCE(s.visits,0) AS visits,COALESCE(s.favorites,0) AS favorites FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id ORDER BY COALESCE(s.player_count,0) DESC LIMIT 200").all();
+          if(cached.results?.length) return json({success:true,games:cached.results,count:cached.results.length,cached:true,source:"Scout Nation stored Roblox snapshots",message:"Showing saved games instantly. Data refreshes every 30 minutes."},200,headers);
+        }
         const games=await discover();
         const unique=dedupe(games).slice(0,SEARCH_LIMIT);
         if(env.DB) await saveSnapshots(env.DB,unique);
-        return json({success:true,games:unique,count:unique.length,source:"Roblox Explore charts",message:"Current chart discovery. Rising rankings require stored snapshots."},200,headers);
+        return json({success:true,games:unique,count:unique.length,source:"Roblox Explore charts",message:"Initial discovery completed."},200,headers);
       }
       if (url.pathname === "/api/history") {
         const id=(url.searchParams.get("universeId")||"").replace(/\D/g,"");
@@ -61,6 +71,8 @@ export default {
       const games=await discover();
       const unique=dedupe(games);
       if(env.DB) {
+        await ensureSocialTable(env.DB);
+        await enrichDiscord(unique);
         await saveSnapshots(env.DB,unique);
         await env.DB.prepare("INSERT INTO monitor_runs(run_at, games_seen) VALUES(datetime('now'), ?)").bind(unique.length).run();
       }
@@ -123,21 +135,48 @@ async function hydrate(items) {
   const batches=[];
   for(let i=0;i<ids.length;i+=50){const u=new URL(GAMES_API);u.searchParams.set("universeIds",ids.slice(i,i+50).join(","));batches.push(roblox(u).catch(()=>({data:[]})));}
   const responses=await Promise.all(batches);
-  return responses.flatMap(d=>(d.data||[]).map(g=>{
+  const games=responses.flatMap(d=>(d.data||[]).map(g=>{
     const links=Array.isArray(g.socialLinks)?g.socialLinks:[];
     const discord=links.find(x=>/discord\.gg|discord\.com/i.test(String(x.url||"")));
     const socialKnown=Array.isArray(g.socialLinks);
     return {game_id:String(g.rootPlaceId||""),universe_id:String(g.id),name:g.name||"Unknown experience",creator_name:g.creator?.name||"Unknown creator",creator_id:g.creator?.id||null,creator_type:g.creator?.type||null,player_count:Number(g.playing)||0,visits:Number(g.visits)||0,favorites:Number(g.favoritedCount)||0,max_players:Number(g.maxPlayers)||0,genre:g.genre||g.genre_l1||"Unknown",created:g.created||null,updated:g.updated||null,discord_url:discord?.url||null,discord_status:discord?"available":socialKnown?"unavailable":"unverified",discord_verified:!!discord||socialKnown,source:"Roblox public APIs"};
   })).filter(g=>g.game_id&&g.universe_id);
+  await enrichDiscord(games);
+  return games;
+}
+async function enrichDiscord(games) {
+  let next=0;
+  const workers=Array.from({length:Math.min(16,games.length)},async()=>{
+    while(next<games.length){
+      const g=games[next++];
+      try{
+        const d=await roblox(new URL("https://games.roblox.com/v1/games/"+encodeURIComponent(g.universe_id)+"/social-links/list"));
+        const links=Array.isArray(d.data)?d.data:[];
+        const link=links.find(x=>String(x.type||x.socialMediaType||"").toLowerCase().includes("discord")||/discord\\.gg|discord\\.com/i.test(String(x.url||"")));
+        g.discord_url=link?.url||null;
+        g.discord_status=link?"available": "unavailable";
+        g.discord_verified=true;
+      }catch{
+        g.discord_url=null;g.discord_status="unverified";g.discord_verified=false;
+      }
+    }
+  });
+  await Promise.all(workers);
+}
+async function ensureSocialTable(db){
+  await db.prepare("CREATE TABLE IF NOT EXISTS game_social_links(universe_id TEXT PRIMARY KEY,discord_url TEXT,status TEXT NOT NULL DEFAULT 'unverified',player_count INTEGER NOT NULL DEFAULT 0,visits INTEGER NOT NULL DEFAULT 0,favorites INTEGER NOT NULL DEFAULT 0,checked_at TEXT)").run();
 }
 function dedupe(items){const m=new Map();for(const x of items){const id=String(x.universeId??x.universe_id??x.id??x.universe_id??"");if(id&&!m.has(id))m.set(id,x)}return [...m.values()]}
 async function saveSnapshots(db,games){
+  await ensureSocialTable(db);
   const now=new Date().toISOString().replace("T"," ").replace("Z","");
   for(const g of games){
     await db.prepare("INSERT INTO games(universe_id,root_place_id,name,creator_name,genre,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET root_place_id=excluded.root_place_id,name=excluded.name,creator_name=excluded.creator_name,genre=excluded.genre,last_seen=excluded.last_seen")
       .bind(g.universe_id,g.game_id,g.name,g.creator_name,g.genre,now).run();
     await db.prepare("INSERT INTO snapshots(universe_id,captured_at,playing,visits,favorites) VALUES(?,?,?,?,?)")
       .bind(g.universe_id,now,g.player_count,g.visits,g.favorites).run();
+    await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,player_count,visits,favorites,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,player_count=excluded.player_count,visits=excluded.visits,favorites=excluded.favorites,checked_at=excluded.checked_at")
+      .bind(g.universe_id,g.discord_url||null,g.discord_status||"unverified",g.player_count,g.visits,g.favorites,now).run();
   }
 }
 function json(data,status,headers){return new Response(JSON.stringify(data),{status,headers})}
