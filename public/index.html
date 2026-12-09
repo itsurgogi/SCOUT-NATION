@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-theme="original">
-  <canvas id="idleParticles" aria-hidden="true"></canvas>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Scout Nation home"><span class="brand-mark">SN</span><span class="brand-name">SCOUT <b>NATION</b><small>ROBLOX GAME INTELLIGENCE</small></span></a>
     <div class="header-actions"><span class="live-indicator"><i></i> MONITOR</span><button class="icon-button" id="settingsButton" aria-label="Open settings" title="Settings">⚙</button></div>
@@ -24,6 +24,7 @@
         <h1>Find the next<br><span>breakout experience.</span></h1>
         <p class="subtitle">Discover promising Roblox games, inspect live performance and keep potential opportunities close.</p>
       </div>
+      <div class="hero-mark" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="hero-core">SN</div><span class="orbit-label">SCOUT<br>INTELLIGENCE</span></div>
     </section>
 
     <section class="stats" aria-label="Database overview">
@@ -82,7 +83,7 @@
         <button type="button" class="theme-option" data-theme-choice="black"><i class="swatch swatch-black"></i><span>Black</span></button>
         <button type="button" class="theme-option" data-theme-choice="white"><i class="swatch swatch-white"></i><span>White</span></button>
       </div>
-      <div class="preview-note"><span class="preview-pulse"></span><span>Live preview is active. Apply to save your theme.</span></div>
+      <div class="low-ram-setting"><div><strong>Low RAM Devices</strong><small>Disable animations and idle particles; keep only Original and Black themes.</small></div><label class="switch"><input id="lowRamToggle" type="checkbox"><span class="switch-track"></span></label></div><div class="preview-note"><span class="preview-pulse"></span><span>Live preview is active. Apply to save your theme.</span></div>
       <div class="settings-actions"><button type="button" id="cancelTheme" class="secondary-button">Cancel</button><button type="button" id="applyTheme" class="primary-button">Apply theme</button></div>
     </form>
   </dialog>
