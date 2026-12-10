@@ -19,6 +19,16 @@ export default {
         if (!q) return json({success:true,games:[],message:"Enter a game name."},200,headers);
         // Indexed local search: exact title wins; otherwise return every substring match.
         if(env.DB) {
+          if(q.length<3) {
+            const started=Date.now();
+            const shortResult=await env.DB.prepare(`SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
+              COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
+              COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
+              FROM games g WHERE instr(lower(g.name),lower(?))>0
+              ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END,g.name COLLATE NOCASE LIMIT 200`).bind(q,q).all();
+            const shortRows=shortResult.results||[];
+            return json({success:true,games:shortRows,count:shortRows.length,cached:true,search_ms:Date.now()-started,message:shortRows.length?"Local catalogue search.":"No matching game in the Scout Nation catalogue yet."},200,headers);
+          }
           const started=Date.now();
           await ensureNameIndex(env.DB);
           const grams=uniqueGrams(q.toLowerCase()), marks=grams.map(()=>"?").join(",");
@@ -101,7 +111,7 @@ export default {
       if(env.DB) {
         await ensureSocialTable(env.DB);
         await saveSnapshots(env.DB,unique);
-        await backfillNameIndex(env.DB,300);
+        await backfillNameIndex(env.DB,50);
         await env.DB.prepare("INSERT INTO monitor_runs(run_at, games_seen) VALUES(datetime('now'), ?)").bind(unique.length).run();
       }
     })());
@@ -221,22 +231,25 @@ async function ensureSocialTable(db){
 }
 function dedupe(items){const m=new Map();for(const x of items){const id=String(x.universeId??x.universe_id??x.id??x.universe_id??"");if(id&&!m.has(id))m.set(id,x)}return [...m.values()]}
 function uniqueGrams(value){
-  const n=value.length>=3?3:value.length,out=new Set();
-  if(!n)return [];
-  for(let i=0;i<=value.length-n;i++)out.add(value.slice(i,i+n));
+  if(value.length<3)return [];
+  const out=new Set();
+  for(let i=0;i<=value.length-3;i++)out.add(value.slice(i,i+3));
   return [...out];
 }
 async function ensureNameIndex(db){
   await db.prepare("CREATE TABLE IF NOT EXISTS game_name_grams(gram TEXT NOT NULL,universe_id TEXT NOT NULL,PRIMARY KEY(gram,universe_id))").run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS idx_game_name_grams_gram ON game_name_grams(gram,universe_id)").run();
+  // The composite primary key already indexes (gram, universe_id); this old index duplicated every index write.
+  await db.prepare("DROP INDEX IF EXISTS idx_game_name_grams_gram").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_games_name_lower ON games(lower(name))").run();
 }
 async function saveNameGrams(db,universeId,name){
   const value=String(name||"").toLowerCase(),grams=new Set();
-  for(let n=1;n<=Math.min(3,value.length);n++)for(let i=0;i<=value.length-n;i++)grams.add(value.slice(i,i+n));
+  // Search terms shorter than three characters use a direct name scan, so only trigrams are needed here.
+  if(value.length<3)return;
+  for(let i=0;i<=value.length-3;i++)grams.add(value.slice(i,i+3));
   if(grams.size)await db.batch([...grams].map(gram=>db.prepare("INSERT OR IGNORE INTO game_name_grams(gram,universe_id) VALUES(?,?)").bind(gram,universeId)));
 }
-async function backfillNameIndex(db,limit=300){
+async function backfillNameIndex(db,limit=50){
   const rows=await db.prepare("SELECT g.universe_id,g.name FROM games g WHERE NOT EXISTS (SELECT 1 FROM game_name_grams x WHERE x.universe_id=g.universe_id) LIMIT ?").bind(limit).all();
   for(const row of rows.results||[])await saveNameGrams(db,row.universe_id,row.name);
 }
@@ -245,12 +258,12 @@ async function saveSnapshots(db,games){
   await ensureNameIndex(db);
   const now=new Date().toISOString().replace("T"," ").replace("Z","");
   for(const g of games){
-    await db.prepare("INSERT INTO games(universe_id,root_place_id,name,creator_name,genre,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET root_place_id=excluded.root_place_id,name=excluded.name,creator_name=excluded.creator_name,genre=excluded.genre,last_seen=excluded.last_seen")
+    await db.prepare("INSERT INTO games(universe_id,root_place_id,name,creator_name,genre,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET root_place_id=excluded.root_place_id,name=excluded.name,creator_name=excluded.creator_name,genre=excluded.genre,last_seen=excluded.last_seen WHERE games.root_place_id IS NOT excluded.root_place_id OR games.name IS NOT excluded.name OR games.creator_name IS NOT excluded.creator_name OR games.genre IS NOT excluded.genre OR games.last_seen<=datetime('now','-6 hours')")
       .bind(g.universe_id,g.game_id,g.name,g.creator_name,g.genre,now).run();
     await saveNameGrams(db,g.universe_id,g.name);
     await db.prepare("INSERT INTO snapshots(universe_id,captured_at,playing,visits,favorites) VALUES(?,?,?,?,?)")
       .bind(g.universe_id,now,g.player_count,g.visits,g.favorites).run();
-    await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,player_count,visits,favorites,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,player_count=excluded.player_count,visits=excluded.visits,favorites=excluded.favorites,checked_at=excluded.checked_at")
+    await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,player_count,visits,favorites,checked_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,checked_at=excluded.checked_at WHERE excluded.status!='unverified' AND (game_social_links.discord_url IS NOT excluded.discord_url OR game_social_links.status IS NOT excluded.status)")
       .bind(g.universe_id,g.discord_url||null,g.discord_status||"unverified",g.player_count,g.visits,g.favorites,now).run();
   }
 }
