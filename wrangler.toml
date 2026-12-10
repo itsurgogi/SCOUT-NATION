@@ -9,12 +9,3 @@ binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 run_worker_first = ["/api/*"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "scout-nation-db"
-database_id = "6adbe01c-959e-4d94-86ef-9738527a08bd"
-migrations_dir = "worker/migrations"
-
-[triggers]
-crons = ["*/30 * * * *"]
