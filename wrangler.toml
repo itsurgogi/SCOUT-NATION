@@ -14,6 +14,7 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "scout-nation-db"
 database_id = "6adbe01c-959e-4d94-86ef-9738527a08bd"
+migrations_dir = "worker/migrations"
 
 [triggers]
 crons = ["*/30 * * * *"]
