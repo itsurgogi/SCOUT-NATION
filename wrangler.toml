@@ -1,4 +1,3 @@
-
 name = "scout-nation"
 main = "worker/worker.js"
 compatibility_date = "2026-12-09"
@@ -10,9 +9,3 @@ binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 run_worker_first = ["/api/*"]
-
-[triggers]
-crons = ["*/30 * * * *"]
-
-[observability]
-enabled = true
