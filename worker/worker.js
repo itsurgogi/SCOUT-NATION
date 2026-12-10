@@ -63,7 +63,7 @@ export default {
         const result=await checkDiscordUniverse(id);
         if(env.DB && result.status!=="unverified") {
           await ensureSocialTable(env.DB);
-          await env.DB.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,checked_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,checked_at=excluded.checked_at")
+          await env.DB.prepare("INSERT INTO game_social_links(universe_id,discord_url,status) VALUES(?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status")
             .bind(id,result.discord_url,result.status).run();
         }
         return json({success:true,universe_id:id,...result,source:"Roblox public social-links endpoint"},200,headers);
@@ -179,7 +179,7 @@ async function enrichDiscord(games) {
   await Promise.all(workers);
 }
 async function ensureSocialTable(db) {
-  await db.prepare("CREATE TABLE IF NOT EXISTS game_social_links(universe_id TEXT PRIMARY KEY,discord_url TEXT,status TEXT NOT NULL DEFAULT 'unverified',checked_at TEXT)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS game_social_links(universe_id TEXT PRIMARY KEY,discord_url TEXT,status TEXT NOT NULL DEFAULT 'unverified')").run();
 }
 async function ensureNameIndex(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS game_name_grams(gram TEXT NOT NULL,universe_id TEXT NOT NULL,PRIMARY KEY(gram,universe_id))").run();
@@ -203,14 +203,13 @@ async function backfillNameIndex(db,limit=50) {
 async function saveCurrentGames(db,games) {
   await ensureSocialTable(db);
   await ensureNameIndex(db);
-  const now=new Date().toISOString().replace("T"," ").replace("Z","");
   for(const g of games) {
     await db.prepare("INSERT INTO games(universe_id,root_place_id,name,creator_name,genre,player_count,visits,favorites,max_players) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET root_place_id=excluded.root_place_id,name=excluded.name,creator_name=excluded.creator_name,genre=excluded.genre,player_count=excluded.player_count,visits=excluded.visits,favorites=excluded.favorites,max_players=excluded.max_players")
       .bind(g.universe_id,g.game_id,g.name,g.creator_name,g.genre,g.player_count,g.visits,g.favorites,g.max_players).run();
     await saveNameGrams(db,g.universe_id,g.name);
     if(g.discord_status!=="unverified") {
-      await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status,checked_at) VALUES(?,?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status,checked_at=excluded.checked_at")
-        .bind(g.universe_id,g.discord_url||null,g.discord_status,now).run();
+      await db.prepare("INSERT INTO game_social_links(universe_id,discord_url,status) VALUES(?,?,?) ON CONFLICT(universe_id) DO UPDATE SET discord_url=excluded.discord_url,status=excluded.status")
+        .bind(g.universe_id,g.discord_url||null,g.discord_status).run();
     }
   }
 }
