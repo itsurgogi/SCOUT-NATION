@@ -3,7 +3,7 @@ const EXPLORE_API = "https://apis.roblox.com/explore-api/v1/get-sorts";
 const SORT_CONTENT_API = "https://apis.roblox.com/explore-api/v1/get-sort-content";
 const GAMES_API = "https://games.roblox.com/v1/games";
 const SEARCH_LIMIT = 200;
-const DISCOVERY_TERMS = ["rivals","steal an egg","steal a brainrot","brookhaven","adopt me","blox fruits","blade ball","simulator","obby","roleplay","horror","tycoon","anime","survival","battlegrounds","racing","fighting","pet","new"];
+const DISCOVERY_TERMS = ["rivals","simulator","obby","roleplay","horror","tycoon","anime","survival"];
 
 export default {
   async fetch(request, env) {
