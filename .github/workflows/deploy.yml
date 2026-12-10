@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - rebuild/scout-nation-v2
     paths:
       - "public/**"
       - "worker/**"
@@ -52,7 +53,7 @@ jobs:
           fi
 
       - name: Deploy Cloudflare Worker and static assets
-        if: steps.deploy-secrets.outputs.available == 'true'
+        if: github.ref == 'refs/heads/main' && steps.deploy-secrets.outputs.available == 'true'
         run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
