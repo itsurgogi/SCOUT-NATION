@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS game_social_links (
   universe_id TEXT PRIMARY KEY,
   discord_url TEXT,
   status TEXT NOT NULL DEFAULT 'unverified',
-  checked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS game_name_grams (
   gram TEXT NOT NULL,
