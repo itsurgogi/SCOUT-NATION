@@ -103,7 +103,7 @@ async function discover() {
 }
 
 async function hydrate(items) {
-  const ids=[...new Set(items.map(item=>String(item.universeId??item.universe_id??item.id??"")).filter(id=>/^\d+$/.test(id)))].slice(0,SEARCH_LIMIT);
+  const ids=[...new Set(items.map(item=>String(item.universeId??item.universe_id??item.id??"")).filter(id=>/^\\d+$/.test(id)))].slice(0,SEARCH_LIMIT);
   if(!ids.length) return [];
   const jobs=[];
   for(let i=0;i<ids.length;i+=50) {
@@ -112,27 +112,40 @@ async function hydrate(items) {
     jobs.push(roblox(url).catch(()=>({data:[]})));
   }
   const responses=await Promise.all(jobs);
-  return responses.flatMap(data=>(data.data||[]).map(game=>{
-    const links=Array.isArray(game.socialLinks)?game.socialLinks:[];
-    const discord=links.find(isDiscordLink);
-    return {
-      game_id:String(game.rootPlaceId||""),
-      universe_id:String(game.id||""),
-      name:game.name||"Unknown experience",
-      creator_name:game.creator?.name||"Unknown creator",
-      creator_id:game.creator?.id||null,
-      creator_type:game.creator?.type||null,
-      player_count:Number(game.playing)||0,
-      visits:Number(game.visits)||0,
-      favorites:Number(game.favoritedCount)||0,
-      max_players:Number(game.maxPlayers)||0,
-      genre:game.genre||game.genre_l1||"Unknown",
-      created:game.created||null,
-      updated:game.updated||null,
-      discord_url:discord?.url||null,
-      discord_status:discord?"available":Array.isArray(game.socialLinks)?"unavailable":"unverified"
-    };
-  })).filter(game=>game.game_id&&game.universe_id);
+  const games=responses.flatMap(data=>(data.data||[]).map(game=>({
+    game_id:String(game.rootPlaceId||""),
+    universe_id:String(game.id||""),
+    name:game.name||"Unknown experience",
+    creator_name:game.creator?.name||"Unknown creator",
+    creator_id:game.creator?.id||null,
+    creator_type:game.creator?.type||null,
+    player_count:Number(game.playing)||0,
+    visits:Number(game.visits)||0,
+    favorites:Number(game.favoritedCount)||0,
+    max_players:Number(game.maxPlayers)||0,
+    genre:game.genre||game.genre_l1||"Unknown",
+    created:game.created||null,
+    updated:game.updated||null,
+    discord_url:null,
+    discord_status:"unverified"
+  }))).filter(game=>game.game_id&&game.universe_id);
+
+  // Enrich only the first 20 results to stay within Cloudflare's free subrequest budget.
+  for(let i=0;i<Math.min(games.length,20);i+=8) {
+    await Promise.all(games.slice(i,i+8).map(async game=>{
+      const url="https://games.roblox.com/v1/games/"+encodeURIComponent(game.universe_id)+"/social-links";
+      try {
+        const data=await roblox(url);
+        const links=Array.isArray(data.data)?data.data:[];
+        const discord=links.find(isDiscordLink);
+        game.discord_url=discord?.url||null;
+        game.discord_status=discord?"available":"unavailable";
+      } catch {
+        game.discord_status="unverified";
+      }
+    }));
+  }
+  return games;
 }
 
 function isDiscordLink(link) {
