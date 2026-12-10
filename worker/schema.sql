@@ -14,7 +14,7 @@ CREATE INDEX IF NOT EXISTS idx_games_name_lower ON games(lower(name));
 CREATE TABLE IF NOT EXISTS game_social_links (
   universe_id TEXT PRIMARY KEY,
   discord_url TEXT,
-  status TEXT NOT NULL DEFAULT 'unverified',
+  status TEXT NOT NULL DEFAULT 'unverified'
 );
 CREATE TABLE IF NOT EXISTS game_name_grams (
   gram TEXT NOT NULL,
