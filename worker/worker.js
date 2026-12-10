@@ -321,7 +321,7 @@ async function finishRobloxOAuth(request,env) {
   const fail=(message,status=400)=>new Response("<!doctype html><meta name='viewport' content='width=device-width'><title>Scout Nation</title><h2>Roblox connection not completed</h2><p>"+escapeHtml(message)+"</p><p><a href='/'>Return to Scout Nation</a></p>",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Set-Cookie":"sn_oauth_state=; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
   if(url.searchParams.has("error"))return fail("Roblox authorization was cancelled or denied.");
   if(!match||!env.OAUTH_SESSION_SECRET||!env.OAUTH_CLIENT_ID||!env.OAUTH_CLIENT_SECRET)return fail("The login session expired or OAuth is not configured.");
-  const [payload,signature]=match[1].split(".");
+  const [payload,signature]=match.split(".");
   if(!await verifyValue(payload,signature,env.OAUTH_SESSION_SECRET))return fail("The login session could not be verified.");
   let saved;try{saved=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-payload.length%4)%4)),x=>x.charCodeAt(0))))}catch{return fail("Invalid login session.");}
   if(Date.now()-saved.created>600000||url.searchParams.get("state")!==saved.state)return fail("The login request expired or did not match. Please try again.");
@@ -344,9 +344,9 @@ async function finishRobloxOAuth(request,env) {
   return new Response("<!doctype html><meta name='viewport' content='width=device-width'><title>Scout Nation</title><h2>Roblox account connected</h2><p>Connected as <b>"+escapeHtml(user.preferred_username||user.name||String(user.sub))+"</b>.</p><p>This verifies your account identity only. It does not grant access to other games' Discord links.</p><p><a href='/'>Return to Scout Nation</a></p>",{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Set-Cookie":"sn_oauth_state=; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0, "+OAUTH_COOKIE+"="+signedCookie(sessionPayload,sessionSig)+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800"}});
 }
 async function currentRobloxUser(request,env){
-  const cookie=request.headers.get("Cookie")||"",m=cookie.match(new RegExp("(?:^|;\\\\s*)"+OAUTH_COOKIE+"=([^;]+)"));
+  const cookie=request.headers.get("Cookie")||"",m=cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(OAUTH_COOKIE+"="));
   if(!m||!env.OAUTH_SESSION_SECRET)return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});
-  const [payload,sig]=m[1].split(".");
+  const [payload,sig]=m.slice(OAUTH_COOKIE.length+1).split(".");
   if(!await verifyValue(payload,sig,env.OAUTH_SESSION_SECRET))return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});
   try{const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-payload.length%4)%4)),x=>x.charCodeAt(0))));if(data.exp<Date.now())return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});return json({connected:true,user:{id:data.sub,username:data.username,display_name:data.name,profile:data.profile,avatar:data.picture}},200,{"Content-Type":"application/json","Cache-Control":"no-store"});}catch{return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});}
 }
