@@ -1,14 +1,16 @@
 -- One-time migration: keep only each game's latest values and the latest Discord status.
 -- The most recent snapshot is copied into games before all historical rows are deleted.
 
+CREATE TABLE IF NOT EXISTS games (universe_id TEXT PRIMARY KEY,root_place_id TEXT NOT NULL,name TEXT NOT NULL,creator_name TEXT,genre TEXT,last_seen TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT,universe_id TEXT NOT NULL,captured_at TEXT NOT NULL,playing INTEGER NOT NULL DEFAULT 0,visits INTEGER NOT NULL DEFAULT 0,favorites INTEGER NOT NULL DEFAULT 0);
+
 CREATE TABLE IF NOT EXISTS game_social_links (
   universe_id TEXT PRIMARY KEY,
   discord_url TEXT,
   status TEXT NOT NULL DEFAULT 'unverified',
   player_count INTEGER NOT NULL DEFAULT 0,
   visits INTEGER NOT NULL DEFAULT 0,
-  favorites INTEGER NOT NULL DEFAULT 0,
-  checked_at TEXT
+  favorites INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE games_current (
@@ -42,12 +44,11 @@ FROM games g;
 CREATE TABLE game_social_links_current (
   universe_id TEXT PRIMARY KEY,
   discord_url TEXT,
-  status TEXT NOT NULL DEFAULT 'unverified',
-  checked_at TEXT
+  status TEXT NOT NULL DEFAULT 'unverified'
 );
 
-INSERT INTO game_social_links_current(universe_id,discord_url,status,checked_at)
-SELECT universe_id,discord_url,status,checked_at
+INSERT INTO game_social_links_current(universe_id,discord_url,status)
+SELECT universe_id,discord_url,status
 FROM game_social_links;
 
 DROP TABLE IF EXISTS snapshots;
