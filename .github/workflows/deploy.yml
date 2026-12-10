@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: scout-nation-production
+  group: scout-nation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
