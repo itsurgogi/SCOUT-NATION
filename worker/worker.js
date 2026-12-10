@@ -8,6 +8,11 @@ const DISCOVERY_TERMS = ["rivals","steal an egg","steal a brainrot","brookhaven"
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/connect/roblox") return startRobloxOAuth(request, env);
+    if (url.pathname === "/oauth/callback") return finishRobloxOAuth(request, env);
+    if (url.pathname === "/privacy") return policyPage("privacy");
+    if (url.pathname === "/terms") return policyPage("terms");
+    if (url.pathname === "/api/me") return currentRobloxUser(request, env);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Content-Type":"application/json","Cache-Control":"no-store"};
     if (request.method === "OPTIONS") return new Response(null,{headers});
@@ -268,3 +273,87 @@ async function saveSnapshots(db,games){
   }
 }
 function json(data,status,headers){return new Response(JSON.stringify(data),{status,headers})}
+
+
+// Roblox OAuth account connection. Secrets are Cloudflare Worker secrets:
+// OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, OAUTH_SESSION_SECRET.
+const OAUTH_REDIRECT_URI = "https://scout-nation.itsurgogi.workers.dev/oauth/callback";
+const OAUTH_AUTHORIZE = "https://apis.roblox.com/oauth/v1/authorize";
+const OAUTH_TOKEN = "https://apis.roblox.com/oauth/v1/token";
+const OAUTH_USERINFO = "https://apis.roblox.com/oauth/v1/userinfo";
+const OAUTH_COOKIE = "sn_roblox_session";
+function b64url(bytes) {
+  let s = ""; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+}
+function randomToken(n=32) { const b=new Uint8Array(n); crypto.getRandomValues(b); return b64url(b); }
+async function sha256url(value) { return b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))); }
+async function signValue(value, secret) {
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
+}
+async function verifyValue(value, signature, secret) {
+  if(!secret||!signature)return false;
+  const expected=await signValue(value,secret);
+  if(expected.length!==signature.length)return false;
+  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^signature.charCodeAt(i);
+  return diff===0;
+}
+function signedCookie(payload, signature) { return payload+"."+signature; }
+async function startRobloxOAuth(request,env) {
+  if(!env.OAUTH_CLIENT_ID||!env.OAUTH_SESSION_SECRET) return new Response("Roblox OAuth is not configured yet. Add OAUTH_CLIENT_ID and OAUTH_SESSION_SECRET in Cloudflare Worker secrets.",{status:503});
+  const state=randomToken(32),verifier=randomToken(48),nonce=randomToken(24),challenge=await sha256url(verifier);
+  const payload=b64url(new TextEncoder().encode(JSON.stringify({state,verifier,nonce,created:Date.now()})));
+  const signature=await signValue(payload,env.OAUTH_SESSION_SECRET);
+  const auth=new URL(OAUTH_AUTHORIZE);
+  auth.searchParams.set("client_id",env.OAUTH_CLIENT_ID);
+  auth.searchParams.set("redirect_uri",OAUTH_REDIRECT_URI);
+  auth.searchParams.set("scope","openid profile");
+  auth.searchParams.set("response_type","code");
+  auth.searchParams.set("state",state);
+  auth.searchParams.set("nonce",nonce);
+  auth.searchParams.set("code_challenge",challenge);
+  auth.searchParams.set("code_challenge_method","S256");
+  return new Response(null,{status:302,headers:{Location:auth.toString(),"Set-Cookie":"sn_oauth_state="+signedCookie(payload,signature)+"; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600","Cache-Control":"no-store"}});
+}
+async function finishRobloxOAuth(request,env) {
+  const url=new URL(request.url),cookies=request.headers.get("Cookie")||"",match=cookies.match(/(?:^|;\\s*)sn_oauth_state=([^;]+)/);
+  const fail=(message,status=400)=>new Response("<!doctype html><meta name='viewport' content='width=device-width'><title>Scout Nation</title><h2>Roblox connection not completed</h2><p>"+escapeHtml(message)+"</p><p><a href='/'>Return to Scout Nation</a></p>",{status,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Set-Cookie":"sn_oauth_state=; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
+  if(url.searchParams.has("error"))return fail("Roblox authorization was cancelled or denied.");
+  if(!match||!env.OAUTH_SESSION_SECRET||!env.OAUTH_CLIENT_ID||!env.OAUTH_CLIENT_SECRET)return fail("The login session expired or OAuth is not configured.");
+  const [payload,signature]=match[1].split(".");
+  if(!await verifyValue(payload,signature,env.OAUTH_SESSION_SECRET))return fail("The login session could not be verified.");
+  let saved;try{saved=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-payload.length%4)%4)),x=>x.charCodeAt(0))))}catch{return fail("Invalid login session.");}
+  if(Date.now()-saved.created>600000||url.searchParams.get("state")!==saved.state)return fail("The login request expired or did not match. Please try again.");
+  const code=url.searchParams.get("code");if(!code)return fail("Roblox did not return an authorization code.");
+  const body=new URLSearchParams({grant_type:"authorization_code",code,client_id:env.OAUTH_CLIENT_ID,client_secret:env.OAUTH_CLIENT_SECRET,redirect_uri:OAUTH_REDIRECT_URI,code_verifier:saved.verifier});
+  const tokenRes=await fetch(OAUTH_TOKEN,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+  if(!tokenRes.ok)return fail("Roblox token exchange failed (HTTP "+tokenRes.status+").",502);
+  const token=await tokenRes.json();
+  const userRes=await fetch(OAUTH_USERINFO,{headers:{Authorization:"Bearer "+token.access_token,Accept:"application/json"}});
+  if(!userRes.ok)return fail("Roblox account information could not be verified.",502);
+  const user=await userRes.json();
+  if(!user.sub)return fail("Roblox did not provide a verified account ID.",502);
+  if(env.DB){
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS roblox_oauth_accounts(user_id TEXT PRIMARY KEY,username TEXT,display_name TEXT,profile_url TEXT,avatar_url TEXT,connected_at TEXT NOT NULL)").run();
+    await env.DB.prepare("INSERT INTO roblox_oauth_accounts(user_id,username,display_name,profile_url,avatar_url,connected_at) VALUES(?,?,?,?,?,datetime('now')) ON CONFLICT(user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,profile_url=excluded.profile_url,avatar_url=excluded.avatar_url,connected_at=excluded.connected_at")
+      .bind(String(user.sub),user.preferred_username||"",user.name||user.nickname||"",user.profile||"",user.picture||"").run();
+  }
+  const sessionPayload=b64url(new TextEncoder().encode(JSON.stringify({sub:String(user.sub),username:user.preferred_username||"",name:user.name||user.nickname||"",profile:user.profile||"",picture:user.picture||"",exp:Date.now()+604800000})));
+  const sessionSig=await signValue(sessionPayload,env.OAUTH_SESSION_SECRET);
+  return new Response("<!doctype html><meta name='viewport' content='width=device-width'><title>Scout Nation</title><h2>Roblox account connected</h2><p>Connected as <b>"+escapeHtml(user.preferred_username||user.name||String(user.sub))+"</b>.</p><p>This verifies your account identity only. It does not grant access to other games' Discord links.</p><p><a href='/'>Return to Scout Nation</a></p>",{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Set-Cookie":"sn_oauth_state=; Path=/oauth/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0, "+OAUTH_COOKIE+"="+signedCookie(sessionPayload,sessionSig)+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800"}});
+}
+async function currentRobloxUser(request,env){
+  const cookie=request.headers.get("Cookie")||"",m=cookie.match(new RegExp("(?:^|;\\\\s*)"+OAUTH_COOKIE+"=([^;]+)"));
+  if(!m||!env.OAUTH_SESSION_SECRET)return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});
+  const [payload,sig]=m[1].split(".");
+  if(!await verifyValue(payload,sig,env.OAUTH_SESSION_SECRET))return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});
+  try{const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-payload.length%4)%4)),x=>x.charCodeAt(0))));if(data.exp<Date.now())return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});return json({connected:true,user:{id:data.sub,username:data.username,display_name:data.name,profile:data.profile,avatar:data.picture}},200,{"Content-Type":"application/json","Cache-Control":"no-store"});}catch{return json({connected:false},200,{"Content-Type":"application/json","Cache-Control":"no-store"});}
+}
+function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function policyPage(kind){
+  const privacy=kind==="privacy",title=privacy?"Privacy Policy":"Terms of Service",body=privacy
+    ?"<p>Scout Nation uses Roblox OAuth to verify the Roblox account you choose to connect. We request only the openid and profile scopes for account identity and basic public profile details.</p><p>We store your Roblox user ID, username, display name, profile URL, avatar URL and connection timestamp to remember the linked account. We do not ask for or store your Roblox password or browser security cookie.</p><p>OAuth identity linking does not grant access to private game analytics or other games' social links. You can disconnect by clearing the Scout Nation session and asking us to remove the linked account record.</p><p>Scout Nation uses Cloudflare infrastructure to host the website and database. Do not connect an account unless you trust this service.</p>"
+    :"<p>Scout Nation is an independent Roblox game discovery and monitoring tool. Roblox account connection is optional and is used to identify the account you authorize.</p><p>You must only connect an account you control. Do not share passwords, security cookies or authentication codes. Do not misuse the service, interfere with its operation, or attempt unauthorized access.</p><p>Game information is collected from publicly accessible sources and may be incomplete, delayed or inaccurate. Scout Nation does not guarantee availability or accuracy.</p><p>Roblox is a trademark of Roblox Corporation. Scout Nation is independent and is not endorsed by Roblox.</p>";
+  return new Response("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>"+title+" · Scout Nation</title><body style='max-width:760px;margin:40px auto;padding:0 20px;font:16px/1.7 Arial,sans-serif;background:#080e1d;color:#eef4ff'><h1>"+title+"</h1>"+body+"<p><a style='color:#91a9ff' href='/'>Back to Scout Nation</a></p></body></html>",{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=3600"}});
+}
