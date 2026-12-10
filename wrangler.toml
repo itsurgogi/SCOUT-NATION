@@ -18,6 +18,3 @@ migrations_dir = "worker/migrations"
 
 [triggers]
 crons = ["*/30 * * * *"]
-
-[observability]
-enabled = true
