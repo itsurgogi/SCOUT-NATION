@@ -37,3 +37,5 @@ body[data-theme=flame] .hero-core{animation:ember 3s ease-in-out infinite}body[d
 .switch input:checked+.switch-track{background:var(--accent);}
 .switch input:checked+.switch-track::after{transform:translateX(18px);background:var(--bg);}
 .switch input:focus-visible+.switch-track{outline:2px solid var(--accent);outline-offset:3px;}
+
+.potential-chip{display:inline-flex;align-items:center;margin:5px 0 0 7px;padding:3px 6px;border:1px solid var(--border);border-radius:999px;font-size:8px;font-weight:800;letter-spacing:.2px;white-space:nowrap}.potential-high{color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,var(--border))}.potential-medium{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,var(--border))}.potential-low{color:var(--muted)}
