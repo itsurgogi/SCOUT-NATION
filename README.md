@@ -21,7 +21,7 @@ A mobile-first Roblox experience discovery and scouting website.
 - The project is designed for Cloudflare Workers Free and GitHub Actions on this public repository. Provider limits and plan terms can change; check your provider dashboard for usage.
 
 ## Data limitations
-Roblox public endpoints are undocumented/subject to change and rate limits. Discovery returns a limited set of public results; it does not guarantee coverage of 100,000+ experiences. Discord checks are attempted for the first 20 returned games to limit public API requests; remaining games may show as unverified. Current player counts are point-in-time values. Genuine growth/rising detection is not provided because no historical measurements are stored.
+Roblox public endpoints are undocumented/subject to change and rate limits. Discovery returns a limited set of public results; it does not guarantee coverage of 100,000+ experiences. Discord checks are attempted for the first 20 returned games to limit public API requests; remaining games may show as unverified. Current player counts are point-in-time values. The High/Medium/Low potential label is a heuristic based on current CCU, visits, favorites and update recency; it is not proof of growth. Genuine rising-game detection is not provided because no historical measurements are stored.
 
 ## Local development
 ```sh
