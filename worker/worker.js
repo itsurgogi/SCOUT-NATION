@@ -24,12 +24,13 @@ export default {
         if (!q) return json({success:true,games:[],message:"Enter a game name."},200,headers);
         // Indexed local search: exact title wins; otherwise return every substring match.
         if(env.DB) {
+          await ensureSocialTable(env.DB);
           if(q.length<3) {
             const started=Date.now();
-            const shortResult=await env.DB.prepare(`SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
+            const shortResult=await env.DB.prepare(`SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,s.discord_url,s.status AS discord_status,
               COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
               COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
-              FROM games g WHERE instr(lower(g.name),lower(?))>0
+              FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id WHERE instr(lower(g.name),lower(?))>0
               ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END,g.name COLLATE NOCASE LIMIT 200`).bind(q,q).all();
             const shortRows=shortResult.results||[];
             return json({success:true,games:shortRows,count:shortRows.length,cached:true,search_ms:Date.now()-started,message:shortRows.length?"Local catalogue search.":"No matching game in the Scout Nation catalogue yet."},200,headers);
@@ -43,10 +44,10 @@ export default {
           const matchArgs=grams.length===1?grams:[...grams,grams.length];
           const sql=`WITH exact AS (SELECT universe_id FROM games WHERE lower(name)=lower(?) LIMIT 1),
             matched AS (${matchSql})
-            SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,
+            SELECT g.universe_id,g.root_place_id AS game_id,g.name,g.creator_name,g.genre,s.discord_url,s.status AS discord_status,
               COALESCE((SELECT playing FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS player_count,
               COALESCE((SELECT visits FROM snapshots p WHERE p.universe_id=g.universe_id ORDER BY captured_at DESC,id DESC LIMIT 1),0) AS visits
-            FROM games g
+            FROM games g LEFT JOIN game_social_links s ON s.universe_id=g.universe_id
             WHERE g.universe_id IN (SELECT universe_id FROM exact)
                OR (NOT EXISTS (SELECT 1 FROM exact) AND g.universe_id IN (SELECT universe_id FROM matched) AND instr(lower(g.name),lower(?))>0)
             ORDER BY CASE WHEN lower(g.name)=lower(?) THEN 0 ELSE 1 END,g.name COLLATE NOCASE
