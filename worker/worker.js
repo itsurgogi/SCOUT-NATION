@@ -1,112 +1,158 @@
-const ROBLOX_SEARCH = "https://apis.roblox.com/search-api/omni-search";
-const ROBLOX_DETAILS = "https://games.roblox.com/v1/games";
-const ROBLOX_SORTS = "https://apis.roblox.com/explore-api/v1/get-sorts";
+const SEARCH_API = "https://apis.roblox.com/search-api/omni-search";
+const EXPLORE_API = "https://apis.roblox.com/explore-api/v1/get-sorts";
+const SORT_CONTENT_API = "https://apis.roblox.com/explore-api/v1/get-sort-content";
+const GAMES_API = "https://games.roblox.com/v1/games";
+const SEARCH_LIMIT = 200;
+const DISCOVERY_TERMS = ["rivals","steal an egg","steal a brainrot","brookhaven","adopt me","blox fruits","blade ball","simulator","obby","roleplay","horror","tycoon","anime","survival","battlegrounds","racing","fighting","pet","new"];
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
 
-    const headers = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store"
-    };
-    if (request.method === "OPTIONS") return new Response(null, {headers});
+    const headers = {"Content-Type":"application/json","Cache-Control":"no-store"};
+    if (request.method === "OPTIONS") return new Response(null,{status:204,headers});
     if (request.method !== "GET") return json({error:"Method not allowed."},405,headers);
 
-    if (url.pathname === "/api/health") {
-      return json({ok:true,service:"Scout Nation API",dataSource:"Roblox public web endpoints",history:"not configured"},200,headers);
-    }
-
-    if (url.pathname === "/api/games") {
-      const query = (url.searchParams.get("search") || "").trim().slice(0,80);
-      if (!query) {
-        return json({
-          success:true,games:[],nextPageCursor:null,
-          message:"Enter a game name, creator or keyword to search Roblox. Automatic catalogue discovery and historical snapshots are not enabled yet."
-        },200,headers);
+    try {
+      if (url.pathname === "/api/health") {
+        return json({ok:true,service:"Scout Nation Roblox Monitor",source:"Roblox public APIs",database:false,storage:"none"},200,headers);
       }
-      try {
-        const searchUrl = new URL(ROBLOX_SEARCH);
-        searchUrl.searchParams.set("SearchQuery",query);
-        searchUrl.searchParams.set("SessionId",crypto.randomUUID());
-        const searchResponse = await fetch(searchUrl.toString(),{
-          headers:{"Accept":"application/json","User-Agent":"ScoutNationGameMonitor/1.0"}
-        });
-        if (!searchResponse.ok) {
-          return json({error:"Roblox search is temporarily unavailable.",games:[]},502,headers);
-        }
-        const searchData = await searchResponse.json();
-        const candidates = collectCandidates(searchData);
-        const ids = [...new Set(candidates.map(x=>String(x.universeId||x.universe_id||"")).filter(x=>/^\d+$/.test(x)))].slice(0,50);
-        if (!ids.length) {
-          return json({success:true,games:[],nextPageCursor:null,message:"Roblox search returned no usable game results. Try another keyword."},200,headers);
-        }
-        const detailsUrl = new URL(ROBLOX_DETAILS);
-        detailsUrl.searchParams.set("universeIds",ids.join(","));
-        const detailResponse = await fetch(detailsUrl.toString(),{
-          headers:{"Accept":"application/json","User-Agent":"ScoutNationGameMonitor/1.0"}
-        });
-        if (!detailResponse.ok) return json({error:"Roblox game details are temporarily unavailable.",games:[]},502,headers);
-        const detailData = await detailResponse.json();
-        const games = (Array.isArray(detailData.data)?detailData.data:[]).map(g=>({
-          game_id:String(g.rootPlaceId||g.id||""),
-          universe_id:String(g.id||""),
-          name:g.name||"Unknown experience",
-          creator_name:g.creator?.name||"Unknown creator",
-          creator_id:g.creator?.id||null,
-          creator_type:g.creator?.type||null,
-          player_count:Number(g.playing)||0,
-          visits:Number(g.visits)||0,
-          max_players:Number(g.maxPlayers)||0,
-          genre:g.genre||g.genre_l1||"Unknown",
-          created:g.created||null,
-          updated:g.updated||null,
-          discord_url:null,
-          discord_status:"unverified",
-          discord_verified:false,
-          source:"Roblox public search and game details"
-        })).filter(g=>g.game_id);
-        return json({
-          success:true,games,count:games.length,nextPageCursor:null,
-          search:query,source:"Roblox public search and game details",
-          updated_at:new Date().toISOString(),
-          message:"Results are current Roblox public API data. Discord status is unverified unless independently confirmed."
-        },200,headers);
-      } catch (error) {
-        return json({error:"Unable to retrieve Roblox game data.",games:[]},502,headers);
+      if (url.pathname === "/api/games") {
+        const query=(url.searchParams.get("search")||"").trim().slice(0,80);
+        if (!query) return json({success:true,games:[],nextPageCursor:null,message:"Enter a game name, creator or keyword to search Roblox."},200,headers);
+        const data=await searchRoblox(query,url.searchParams.get("cursor")||"");
+        const games=await hydrate(data.items);
+        return json({success:true,games,count:games.length,nextPageCursor:data.next,source:"Roblox public search and game details",updated_at:new Date().toISOString()},200,headers);
       }
+      if (url.pathname === "/api/trending") {
+        const games=dedupe(await discover()).slice(0,SEARCH_LIMIT);
+        return json({success:true,games,count:games.length,source:"Roblox Explore charts and public search",message:"Showing current public Roblox results. No historical data is stored."},200,headers);
+      }
+      return json({error:"Route not found."},404,headers);
+    } catch(error) {
+      return json({error:"Roblox monitor request failed.",detail:String(error?.message||error).slice(0,180),games:[]},502,headers);
     }
-    return json({error:"Route not found."},404,headers);
-  },
-
-  async scheduled(event, env, ctx) {
-    // No historical database is bound yet. Do not fabricate snapshots or growth figures.
   }
 };
 
+async function roblox(url) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort("Roblox request timed out"),5000);
+  try {
+    const response=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"ScoutNationMonitor/1.0"},signal:controller.signal});
+    if(!response.ok) throw new Error("Roblox returned HTTP "+response.status);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchRoblox(query,pageToken="") {
+  const url=new URL(SEARCH_API);
+  url.searchParams.set("SearchQuery",query);
+  url.searchParams.set("SessionId",crypto.randomUUID());
+  url.searchParams.set("pageType","all");
+  if(pageToken) url.searchParams.set("pageToken",pageToken);
+  const data=await roblox(url);
+  return {items:collectCandidates(data),next:data.nextPageToken||null};
+}
+
 function collectCandidates(root) {
-  const found=[];
-  const seen=new Set();
-  const stack=[root];
+  const found=[],seen=new Set(),stack=[root];
   while(stack.length) {
     const value=stack.pop();
     if(!value||typeof value!=="object") continue;
-    if(Array.isArray(value)) { for(const item of value) stack.push(item); continue; }
-    const name=value.name||value.title;
-    const universe=value.universeId||value.universe_id;
-    if(name&&universe&&/^\d+$/.test(String(universe))&&!seen.has(String(universe))) {
-      seen.add(String(universe));
+    if(Array.isArray(value)) { stack.push(...value); continue; }
+    const id=value.universeId??value.universe_id??value.id;
+    if(id&&/^\d+$/.test(String(id))&&(value.name||value.title)&&!seen.has(String(id))) {
+      seen.add(String(id));
       found.push(value);
     }
-    for(const [key,child] of Object.entries(value)) {
-      if(child&&typeof child==="object") stack.push(child);
-    }
+    for(const child of Object.values(value)) if(child&&typeof child==="object") stack.push(child);
   }
   return found;
+}
+
+async function discover() {
+  const session=crypto.randomUUID(),candidates=[];
+  try {
+    const url=new URL(EXPLORE_API);
+    url.searchParams.set("sessionId",session);
+    url.searchParams.set("device","computer");
+    url.searchParams.set("country","all");
+    const sorts=await roblox(url);
+    const list=Array.isArray(sorts.sorts)?sorts.sorts:Array.isArray(sorts)?sorts:[];
+    const jobs=list.slice(0,6).map(async sort=>{
+      const id=sort.sortId||sort.id;
+      if(!id) return [];
+      const page=new URL(SORT_CONTENT_API);
+      page.searchParams.set("sessionId",session);
+      page.searchParams.set("sortId",id);
+      try { return collectCandidates(await roblox(page)); } catch { return []; }
+    });
+    for(const group of await Promise.all(jobs)) candidates.push(...group);
+  } catch {}
+  const searches=await Promise.all(DISCOVERY_TERMS.map(async term=>{
+    try { return (await searchRoblox(term)).items; } catch { return []; }
+  }));
+  for(const group of searches) candidates.push(...group);
+  const unique=dedupe(candidates);
+  if(!unique.length) throw new Error("Roblox discovery returned no usable games. Roblox may be rate-limiting or have changed its public response.");
+  return hydrate(unique.slice(0,SEARCH_LIMIT));
+}
+
+async function hydrate(items) {
+  const ids=[...new Set(items.map(item=>String(item.universeId??item.universe_id??item.id??"")).filter(id=>/^\d+$/.test(id)))].slice(0,SEARCH_LIMIT);
+  if(!ids.length) return [];
+  const jobs=[];
+  for(let i=0;i<ids.length;i+=50) {
+    const url=new URL(GAMES_API);
+    url.searchParams.set("universeIds",ids.slice(i,i+50).join(","));
+    jobs.push(roblox(url).catch(()=>({data:[]})));
+  }
+  const responses=await Promise.all(jobs);
+  return responses.flatMap(data=>(data.data||[]).map(game=>{
+    const links=Array.isArray(game.socialLinks)?game.socialLinks:[];
+    const discord=links.find(isDiscordLink);
+    return {
+      game_id:String(game.rootPlaceId||""),
+      universe_id:String(game.id||""),
+      name:game.name||"Unknown experience",
+      creator_name:game.creator?.name||"Unknown creator",
+      creator_id:game.creator?.id||null,
+      creator_type:game.creator?.type||null,
+      player_count:Number(game.playing)||0,
+      visits:Number(game.visits)||0,
+      favorites:Number(game.favoritedCount)||0,
+      max_players:Number(game.maxPlayers)||0,
+      genre:game.genre||game.genre_l1||"Unknown",
+      created:game.created||null,
+      updated:game.updated||null,
+      discord_url:discord?.url||null,
+      discord_status:discord?"available":Array.isArray(game.socialLinks)?"unavailable":"unverified"
+    };
+  })).filter(game=>game.game_id&&game.universe_id);
+}
+
+function isDiscordLink(link) {
+  const type=String(link?.type||link?.socialMediaType||link?.socialLinkType||"").toLowerCase().replace(/[ _-]/g,"");
+  if(type==="discord") return true;
+  try {
+    const host=new URL(String(link?.url||"")).hostname.toLowerCase();
+    return host==="discord.gg"||host.endsWith(".discord.gg")||host==="discord.com"||host.endsWith(".discord.com")||host==="discordapp.com"||host.endsWith(".discordapp.com");
+  } catch {
+    return false;
+  }
+}
+
+function dedupe(items) {
+  const map=new Map();
+  for(const item of items) {
+    const id=String(item.universeId??item.universe_id??item.id??"");
+    if(id&&!map.has(id)) map.set(id,item);
+  }
+  return [...map.values()];
 }
 
 function json(data,status,headers) {
